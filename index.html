@@ -480,7 +480,7 @@ var VIEWFN={tablero:vTablero,objetivos:vObjetivos,contabilidad:vConta,inversione
 function render(){
  var id=location.hash.slice(1),v=VIEWS.filter(function(x){return x.id===id})[0]||VIEWS[0];
  $('#title').textContent=v.title;
- $('#nav').innerHTML=VIEWS.map(function(x){return '<a class="nv" href="#'+x.id+'"'+(x.id===v.id?' aria-current="page"':'')+'><svg viewBox="0 0 24 24" aria-hidden="true">'+ICON[x.id==='clientes'?'clientes':x.id]+'</svg>'+x.nav+'</a>'}).join('');
+ $('#nav').innerHTML=VIEWS.map(function(x){return '<a class="nv" href="#'+x.id+'"'+(x.id===v.id?' aria-current="page"':'')+'><svg viewBox="0 0 24 24" aria-hidden="true">'+ICON[x.id==='clientes'?'clientes':x.id]+'</svg>'+x.nav+'</a>'}).join('')+'<a class="nv" href="inversionistas.html"><svg viewBox="0 0 24 24" aria-hidden="true">'+ICON.inversiones+'</svg>Para inversionistas</a>';
  $('#view').innerHTML=VIEWFN[v.id]();
  document.querySelectorAll('[data-a="cur"]').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.v===S.cur))});
 }
