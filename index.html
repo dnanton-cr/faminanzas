@@ -362,7 +362,7 @@ var VIEWS=[
 var viewsForRole = function () {
   var role = window.faminanzasUser &&
              window.faminanzasUser.role;
-  if (role === 'admin') return VIEWS;
+  if (role === 'admin' || role === 'demo') return VIEWS;
   if (role === 'reader') {
     return VIEWS.filter(function (view) {
       return view.id === 'tablero';
@@ -507,8 +507,13 @@ function vTareas(){
  var rules=RULES.map(function(r,i){return '<div class="rule"><div><b>'+r.n+'</b><p>'+r.d+'</p><p class="note">'+r.last+'</p></div><button class="sw" role="switch" aria-checked="'+r.on+'" aria-label="'+r.n+'" data-a="rule" data-i="'+i+'"></button></div>'}).join('');
  return '<section class="grid two" style="align-items:start"><div class="sec"><h2>Quién hace qué</h2><div class="grid">'+by+'</div></div><div class="sec"><h2>Reglas automáticas</h2><div class="card">'+rules+'</div><p class="note" style="margin-top:8px">Las reglas ahorran trabajo repetido. Las decisiones, como vender un activo o cambiar un presupuesto, siguen siendo de la familia y su asesora.</p></div></section>';
 }
-/* Contabilidad real (js/conta/*): lee families/{fid}/… de Firestore. vConta queda como respaldo con datos de ejemplo. */
-function vContabilidad(){return window.FMConta?window.FMConta.view():vConta()}
+/* Contabilidad real (js/conta/*): lee families/{fid}/… de Firestore. En modo maqueta se muestra vConta (datos de ejemplo). */
+function vContabilidad(){
+  var u = window.faminanzasUser;
+  if (u && u.isDemo) return vConta();
+  return window.FMConta ? window.FMConta.view() : vConta();
+}
+function vTableroReal(){return window.FMConta && window.FMConta.tableroReal ? window.FMConta.tableroReal() : '<div class="card"><h2>Resultados de la familia</h2><p class="sub">No se pudo cargar el módulo de contabilidad.</p></div>'}
 function vTableroReader(){return window.FMConta?window.FMConta.tableroLector():'<div class="card"><h2>Resultados de la familia</h2><p class="sub">No se pudo cargar el módulo de contabilidad.</p></div>'}
 var VIEWFN={tablero:vTablero,objetivos:vObjetivos,contabilidad:vContabilidad,inversiones:vInv,activos:vActivos,clientes:vClientes,proyectos:vProy,tareas:vTareas};
 
@@ -527,7 +532,7 @@ function render(){
     $('#title').textContent = 'Acceso restringido';
     $('#view').innerHTML =
       '<div class="card"><h2>Inicia sesión para continuar</h2>' +
-      '<p>Debes validar tu cuenta para consultar Faminanzas.</p></div>';
+      '<p>Debes validar tu cuenta para consultar Faminanzas o elegir «Ver maqueta de ejemplo».</p></div>';
     return;
   }
 
@@ -555,9 +560,9 @@ function render(){
 
   $('#title').textContent = v.title;
 
-  /* La nota de "datos de ejemplo" no aplica donde se muestran datos reales de la familia. */
+  /* La nota de "datos de ejemplo" solo se oculta cuando la vista usa datos reales de la familia. */
   var demoNote = $('#demoNote');
-  if (demoNote) demoNote.hidden = (v.id === 'contabilidad') || (user.role === 'reader' && v.id === 'tablero');
+  if (demoNote) demoNote.hidden = !user.isDemo && (v.id === 'contabilidad' || v.id === 'tablero');
 
   $('#nav').innerHTML = allowed.map(function (x) {
     return '<a class="nv" href="#' + x.id + '"' +
@@ -566,15 +571,17 @@ function render(){
       ICON[x.id] + '</svg>' + x.nav + '</a>';
   }).join('');
 
-  if (user.role === 'admin') {
+  if (!user.isDemo && user.role === 'admin') {
     $('#nav').innerHTML +=
       '<a class="nv" href="inversionistas.html">' +
       '<svg viewBox="0 0 24 24" aria-hidden="true">' +
       ICON.inversiones + '</svg>Para inversionistas</a>';
   }
 
-  if (user.role === 'reader' && v.id === 'tablero') {
+  if (!user.isDemo && user.role === 'reader' && v.id === 'tablero') {
     $('#view').innerHTML = vTableroReader();
+  } else if (!user.isDemo && user.role === 'admin' && v.id === 'tablero') {
+    $('#view').innerHTML = vTableroReal();
   } else {
     $('#view').innerHTML = VIEWFN[v.id]();
   }
