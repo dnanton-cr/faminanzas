@@ -1,0 +1,221 @@
+// ui-plan.js — pestaña Presupuesto 2027: seguimiento contra el plan (todos) y editor del presupuesto (administradores).
+// Los cálculos están en plan-core.js (PlanCore). El plan vive en families/{fid}/config/plan2027, en USD;
+// los campos de la pantalla muestran y reciben la moneda elegida (colones o dólares).
+(function (root) {
+  const M = root.FMConta, Core = M.Core, Ch = M.Ch, esc = Core.esc, PC = root.PlanCore, MES = PC.MESES;
+  const clon = x => JSON.parse(JSON.stringify(x));
+  const vivas = D => D.tx.filter(t => !t.borrado);
+
+  function ingresoEsperado(D) {
+    const ene = PC.mesKey(0);
+    return Math.round(PC.suma(D.ingresos.filter(i => !i.borrado && i.tipo === 'recurrente' && (!i.desde || i.desde <= ene)).map(i => i.monto_usd)));
+  }
+  function calcularBase(P, D, sobrescribir) {
+    const r = PC.baseHistorica(vivas(D), P.work.metodo);
+    P.hist = r.categorias;
+    P.baseInfo = r.meses.length ? 'Base: ' + r.meses.length + ' meses con datos (' + Core.nombreMes(r.meses[0]) + ' a ' + Core.nombreMes(r.meses[r.meses.length - 1]) + ').' : 'No hay meses completos con datos para esta base.';
+    P.work.participacion = PC.participacion(vivas(D), r.meses);
+    if (sobrescribir) { const f = 1 + (Number(P.work.ajuste_pct) || 0) / 100; P.work.categorias = {}; for (const [c, v] of Object.entries(P.hist)) P.work.categorias[c] = Math.round(v * f); }
+  }
+  function estado(C) {
+    const P = C.planUI = C.planUI || { work: null, dirty: false, hasta: null, abierto: null, filtro: '' };
+    if (!P.work) {
+      const src = C.D.plan; P.nuevo = !src;
+      P.work = Object.assign({ metodo: 'ult12', ajuste_pct: 0, categorias: {}, proyectos: [], ingreso_mensual: ingresoEsperado(C.D) }, src ? clon(src) : {});
+      calcularBase(P, C.D, P.nuevo);
+    }
+    return P;
+  }
+  const nuevoId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const num = (v, min) => Math.max(min == null ? 0 : min, Number(v) || 0);
+  const inp = (F, usd) => Math.round(F.cv(usd));                          // USD → valor que se escribe en pantalla
+
+  // ───────────── Seguimiento: real contra plan ─────────────
+  function seguimiento(C, F) {
+    const P = estado(C), D = C.D, plan = D.plan; if (!plan) return '';
+    const tx = vivas(D), ult = tx.reduce((u, t) => (t.mes && t.mes.startsWith(PC.ANIO + '-')) ? Math.max(u, Number(t.mes.slice(5, 7))) : u, 0);
+    const hasta = P.hasta == null ? ult : P.hasta, s = PC.seguimiento(plan, tx, hasta);
+    const dif = s.realRegular - s.planRegular, difP = s.proyeccion - s.planAnual, w = M.puedeEscribir();
+    const opciones = ['<option value="0">Antes de iniciar</option>'].concat(MES.map((m, i) => '<option value="' + (i + 1) + '"' + ((i + 1) === hasta ? ' selected' : '') + '>' + m + ' ' + PC.ANIO + '</option>')).join('');
+    const kpis = '<section class="kpis">' + M.kpi('Presupuesto anual', F.c(s.planAnual), 'proyectos: ' + F.c(s.totalProyectos))
+      + M.kpi('Día a día a la fecha', hasta ? F.c(s.realRegular) : '—', hasta ? 'plan ' + F.c(s.planRegular) : 'el año no ha iniciado')
+      + M.kpi('Diferencia día a día', hasta ? F.c(Math.abs(dif)) : '—', hasta ? (Math.round(dif) === 0 ? 'igual al plan' : dif > 0 ? 'por encima del plan' : 'por debajo del plan') : '', hasta && dif > 0 ? 'warn' : hasta ? 'good' : '')
+      + M.kpi('Proyección de cierre', F.c(s.proyeccion), hasta ? F.c(Math.abs(difP)) + (difP > 0 ? ' sobre' : ' bajo') + ' el presupuesto' : 'según el plan', difP > 0.5 ? 'warn' : 'good') + '</section>';
+    let a = 0, r = 0; const acPlan = s.meses.map(m => a += m.total), acReal = s.meses.map((m, i) => i < ult ? (r += m.realRegular + m.realProyectos) : null);
+    const graf = M.card('Acumulado ' + PC.ANIO + ': real contra plan', Ch.lines({ labels: MES, aria: 'Gasto acumulado real contra plan', fmt: F.c, fmtFull: F.m,
+      series: [{ name: 'Real', color: 'var(--c1)', values: acReal }, { name: 'Plan', color: 'var(--ink-2)', dash: true, values: acPlan }] }));
+    const proys = s.proyectos.map(x => {
+      const atras = x.vence - x.pagado > 0.5;
+      const est = x.pagado > x.total + 0.5 ? ['Excedido', 'bad'] : (x.pagado >= x.total - 0.5 && x.total) ? ['Completo', 'good'] : atras ? ['Vencido sin registrar ' + F.c(x.vence - x.pagado), 'warn'] : ['En plazo', ''];
+      const cuando = PC.FRECUENCIAS[x.p.frecuencia] ? x.p.frecuencia + ' desde ' + MES[x.p.mes - 1] : MES[x.p.mes - 1] + ' ' + PC.ANIO;
+      const rs = PC.reserva(x.p), ref = Math.max(1, hasta), apartado = (Number(x.p.ahorrado) || 0) + PC.suma(rs.cuotas.slice(0, ref)), sig = hasta < 12 ? rs.cuotas[hasta] : 0;
+      const lista = P.abierto === x.p.id ? '<input id="cx-plan-filtro" data-ci="plan-filtro" placeholder="Buscar descripción, categoría o fecha…" value="' + esc(P.filtro) + '" style="margin:8px 0 4px;width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface)"><div id="cx-plan-lista" style="max-height:230px;overflow:auto">' + listaGastos(C, x) + '</div>' : '';
+      return '<div class="card" style="box-shadow:none"><div class="gh"><h3>' + esc(x.p.nombre) + '</h3><span class="chip ' + est[1] + '">' + est[0] + '</span></div><p class="note">' + esc(cuando) + ' · ' + esc(x.p.categoria) + ' · ' + F.c(x.pagado) + ' de ' + F.c(x.total) + '</p>'
+        + M.bar(x.total ? x.pagado / x.total : 0, est[1] === 'bad' ? 'bad' : '') + '<p class="note">Según el plan, apartado a ' + MES[ref - 1] + ': ' + F.c(apartado) + (sig > 0.5 ? ' · cuota de ' + MES[hasta] + ': ' + F.c(sig) : '') + '</p>'
+        + rs.faltantes.map(f => '<p class="note neg">La reserva queda corta ' + F.c(f.monto) + ' en ' + MES[f.mes - 1] + '</p>').join('')
+        + (w ? '<button class="btn sm" data-c="plan-abrir" data-id="' + esc(x.p.id) + '" style="margin-top:6px">' + (P.abierto === x.p.id ? 'Cerrar' : 'Asignar gastos (' + x.tx.length + ')') + '</button>' : '') + lista + '</div>';
+    }).join('') || '<p class="note">No hay proyectos en el presupuesto.</p>';
+    const cats = hasta ? s.categorias.filter(c => c.plan || c.real).map(c => '<div class="bud"><span>' + esc(c.nombre) + '</span>' + M.bar(c.plan ? c.real / c.plan : (c.real ? 1 : 0), c.real > c.plan + .5 ? 'bad' : '') + '<span class="t">' + F.c(c.real) + ' / ' + F.c(c.plan) + '</span></div>').join('') : '<p class="note">Se llenará cuando se carguen gastos de ' + PC.ANIO + '.</p>';
+    return '<div class="stack"><label class="fld" style="max-width:220px">Comparar hasta<select data-cc="plan-hasta">' + opciones + '</select></label></div>' + kpis + graf
+      + M.card('Proyectos y gastos poco frecuentes <span class="note">pagado ' + F.c(s.pagadoProyectos) + ' de ' + F.c(s.totalProyectos) + '</span>', '<div class="grid two">' + proys + '</div>')
+      + M.card('Día a día por categoría <span class="note">acumulado</span>', cats);
+  }
+  function listaGastos(C, x) {
+    const P = C.planUI, F = M.F(), vinc = C.D.plan.vinculos || {}, q = (P.filtro || '').toLowerCase();
+    const cand = vivas(C.D).filter(t => (!vinc[t._id] || vinc[t._id] === x.p.id) && (!q || (t.descripcion + ' ' + t.categoria + ' ' + t.fecha).toLowerCase().includes(q)))
+      .sort((a, b) => (vinc[b._id] === x.p.id) - (vinc[a._id] === x.p.id) || String(b.fecha).localeCompare(String(a.fecha))).slice(0, 40);
+    return cand.map(t => '<div class="chk"><input type="checkbox" id="cx-v-' + esc(t._id) + '" data-cc="plan-vinc" data-tx="' + esc(t._id) + '"' + (vinc[t._id] === x.p.id ? ' checked' : '') + '><label for="cx-v-' + esc(t._id) + '"><span class="t">' + esc(t.descripcion) + '</span><small>' + esc(t.fecha) + ' · ' + F.m(t.monto_usd) + '</small></label></div>').join('') || '<p class="note">Sin coincidencias.</p>';
+  }
+
+  // ───────────── Editor ─────────────
+  function resumenHtml(C, F) {
+    const P = C.planUI, W = P.work, meses = PC.planMensual(W), ing = Number(W.ingreso_mensual) || 0;
+    const reg = PC.suma(meses.map(m => m.regular)), proy = PC.suma(meses.map(m => m.proyectos)), bal = ing * 12 - reg - proy;
+    const kpis = '<section class="kpis">' + M.kpi('Presupuesto anual', F.c(reg + proy), F.c((reg + proy) / 12) + ' promedio al mes') + M.kpi('Día a día', F.c(reg), F.c(reg / 12) + ' al mes')
+      + M.kpi('Proyectos', F.c(proy), W.proyectos.length + ' en la lista') + M.kpi('Balance esperado', ing ? F.c(bal) : '—', ing ? 'ingresos ' + F.c(ing * 12) : 'indica el ingreso mensual', ing ? (bal >= 0 ? 'good' : 'warn') : '') + '</section>';
+    let ac = 0;
+    const flujo = meses.map((m, i) => { const b = ing - m.total; ac += b; const cl = v => v < 0 ? 'neg' : 'pos';
+      return '<tr><td>' + MES[i] + '</td><td class="n">' + F.c(m.regular) + '</td><td class="n">' + (m.proyectos ? F.c(m.proyectos) : '—') + '</td><td class="n"><b>' + F.c(m.total) + '</b></td><td class="n ' + cl(b) + '">' + (ing ? F.c(b) : '—') + '</td><td class="n ' + cl(ac) + '">' + (ing ? F.c(ac) : '—') + '</td></tr>'; }).join('');
+    const graf = Ch.bars({ labels: MES, stacked: true, aria: 'Presupuesto mensual', fmt: F.c, fmtFull: F.m,
+      series: [{ name: 'Día a día', color: 'var(--c1)', values: meses.map(m => m.regular) }, { name: 'Proyectos', color: 'var(--c2)', values: meses.map(m => m.proyectos) }],
+      line: { name: 'Ingreso', values: meses.map(() => ing), color: 'var(--good)' } });
+    return kpis + '<section class="grid two" style="align-items:start">' + M.card('Flujo mensual', '<div class="scroll"><table class="tbl"><thead><tr><th>Mes</th><th class="n">Día a día</th><th class="n">Proyectos</th><th class="n">Total</th><th class="n">Balance</th><th class="n">Acumulado</th></tr></thead><tbody>' + flujo + '</tbody></table></div>')
+      + M.card('Gasto mensual planeado', graf) + '</section>';
+  }
+  function reservasHtml(C, F) {
+    const P = C.planUI, W = P.work, ing = Number(W.ingreso_mensual) || 0, plan = PC.planMensual(W), total = PC.apartadoMensual(W.proyectos), col = v => v < -0.5 ? 'neg' : 'pos';
+    const head = '<tr><th>Proyecto</th><th>Apartar desde</th><th>Ya ahorrado</th>' + MES.map(m => '<th class="n">' + m + '</th>').join('') + '</tr>';
+    const filas = W.proyectos.map((p, i) => {
+      const r = PC.reserva(p), pagos = PC.pagosDe(p), primero = Math.max(0, pagos.findIndex(v => v > 0));
+      const est = r.faltantes.length ? '<span class="neg">Faltan ' + r.faltantes.map(f => F.c(f.monto) + ' en ' + MES[f.mes - 1]).join(', ') + '</span>' : '<span class="pos">✓ Cubierto</span>';
+      const cel = MES.map((_, m) => '<td>' + (r.activo[m] ? '<input type="number" min="0" step="any" class="cx-in cx-num' + (r.manual[m] ? ' cx-manual' : '') + '" data-cc="plan-res" data-p="' + i + '" data-m="' + (m + 1) + '" value="' + inp(F, r.cuotas[m]) + '" aria-label="' + esc(p.nombre) + ' ' + MES[m] + '">' : '<span class="note">—</span>') + '</td>').join('');
+      const desde = MES.slice(0, primero + 1).map((n, k) => '<option value="' + (k + 1) + '"' + ((k + 1) === (Number(p.desde) || 1) ? ' selected' : '') + '>' + n + '</option>').join('');
+      const manual = Object.keys(p.cuotas || {}).length ? '<br><button class="btn sm" data-c="plan-parejo" data-i="' + i + '">Repartir parejo</button>' : '';
+      return '<tr><td style="min-width:150px">' + esc(p.nombre) + '<br>' + est + manual + '</td><td><select class="cx-in" data-cc="plan-res" data-p="' + i + '" data-f="desde">' + desde + '</select></td><td><input type="number" min="0" step="any" class="cx-in cx-num" data-cc="plan-res" data-p="' + i + '" data-f="ahorrado" value="' + inp(F, p.ahorrado || 0) + '"></td>' + cel + '</tr>';
+    }).join('');
+    const res = (n, v, cls) => '<tr><td><b>' + n + '</b></td><td></td><td></td>' + v.map(x => '<td class="n ' + (cls ? cls(x) : '') + '">' + (x == null ? '—' : F.m(x)) + '</td>').join('') + '</tr>';
+    const disp = plan.map(m => ing ? ing - m.regular : null), libre = plan.map((m, i) => ing ? disp[i] - total[i] : null); let a = 0; const acum = libre.map(v => v == null ? null : (a += v));
+    const malos = libre.map((v, i) => v != null && v < -0.5 ? MES[i] + ' (' + F.c(-v) + ')' : null).filter(Boolean);
+    const aviso = !filas ? '' : !ing ? '<span class="note">Indica el ingreso mensual esperado para comparar.</span>' : malos.length ? '<span class="neg">El ingreso no alcanza en: ' + malos.join(', ') + '. Baja esas cuotas, empieza antes o ajusta el proyecto.</span>' : '<span class="pos">Las reservas caben en el ingreso esperado todos los meses.</span>';
+    return M.card('Reservas: cuánto apartar cada mes', '<p class="note" style="margin-bottom:8px">Reparte el costo de cada proyecto en cuotas mensuales hasta su fecha de pago. Puedes escribir la cuota de un mes; el resto se reparte solo.</p>'
+      + (filas ? '<div class="scroll"><table class="tbl"><thead>' + head + '</thead><tbody>' + filas + res('Total a apartar', total, () => 'pos') + res('Ingreso', plan.map(() => ing || null)) + res('Gasto día a día', plan.map(m => m.regular))
+        + res('Libre tras apartar', libre, v => v == null ? '' : col(v)) + res('Libre acumulado', acum, v => v == null ? '' : col(v)) + '</tbody></table></div><p style="margin-top:8px">' + aviso + '</p>' : '<p class="note">Agrega un proyecto para calcular su reserva.</p>'));
+  }
+  function categoriasHtml(C, F) {
+    const P = C.planUI, W = P.work;
+    const todas = [...new Set([...Core.listaCategorias(C.D), ...Object.keys(W.categorias), ...Object.keys(P.hist || {})])].filter(Boolean).sort();
+    const filas = todas.map(c => '<tr><td>' + esc(c) + '</td><td class="n note">' + (P.hist && P.hist[c] != null ? F.m(P.hist[c]) : '—') + '</td><td class="n"><input type="number" min="0" step="any" class="cx-in cx-num" data-cc="plan-cat" data-k="' + esc(c) + '" value="' + inp(F, W.categorias[c] || 0) + '" aria-label="' + esc(c) + '"></td></tr>').join('');
+    return '<div class="scroll" style="max-height:420px;overflow:auto"><table class="tbl"><thead><tr><th>Categoría</th><th class="n">Promedio histórico</th><th class="n">Plan por mes (' + F.sym + ')</th></tr></thead><tbody>' + filas + '</tbody></table></div>';
+  }
+  function proyectosHtml(C, F) {
+    const P = C.planUI, W = P.work, cats = Core.listaCategorias(C.D);
+    const filas = W.proyectos.map((p, i) => '<tr data-i="' + i + '"><td><input class="cx-in" data-cc="plan-proy" data-i="' + i + '" data-f="nombre" value="' + esc(p.nombre) + '" maxlength="60" aria-label="Nombre"></td>'
+      + '<td><select class="cx-in" data-cc="plan-proy" data-i="' + i + '" data-f="categoria">' + [...new Set([...cats, p.categoria])].map(c => '<option' + (c === p.categoria ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></td>'
+      + '<td><select class="cx-in" data-cc="plan-proy" data-i="' + i + '" data-f="frecuencia">' + Object.keys(PC.FRECUENCIAS).map(f => '<option' + (f === p.frecuencia ? ' selected' : '') + '>' + f + '</option>').join('') + '</select></td>'
+      + '<td><select class="cx-in" data-cc="plan-proy" data-i="' + i + '" data-f="mes">' + MES.map((m, k) => '<option value="' + (k + 1) + '"' + ((k + 1) === Number(p.mes) ? ' selected' : '') + '>' + m + '</option>').join('') + '</select></td>'
+      + '<td><input type="number" min="0" step="any" class="cx-in cx-num" data-cc="plan-proy" data-i="' + i + '" data-f="monto" value="' + inp(F, p.monto || 0) + '" aria-label="Monto"></td>'
+      + '<td class="n" data-tot>' + F.m(PC.totalProyecto(p)) + '</td><td><button class="btn sm" data-c="plan-borrar" data-i="' + i + '" aria-label="Quitar">✕</button></td></tr>').join('');
+    return '<div class="scroll"><table class="tbl"><thead><tr><th>Nombre</th><th>Categoría</th><th>Frecuencia</th><th>Mes</th><th class="n">Monto (' + F.sym + ')</th><th class="n">Total año</th><th></th></tr></thead><tbody>'
+      + (filas || '<tr><td colspan="7" class="note">Sin proyectos. Agrega seguros, matrícula, vacaciones y otros gastos que no son de todos los meses.</td></tr>') + '</tbody></table></div><div class="stack" style="margin-top:10px"><button class="btn" data-c="plan-agregar">+ Agregar proyecto</button></div>';
+  }
+  function editor(C, F) {
+    const P = estado(C), W = P.work, aviso = P.nuevo ? '<p class="demo">Borrador calculado con tu historial. Revísalo y presiona «Guardar presupuesto».</p>' : '';
+    const ctl = '<div class="txform"><label class="fld">Base histórica<select data-cc="plan-metodo">' + [['ult12', 'Últimos 12 meses'], ['ult6', 'Últimos 6 meses'], ['anio', 'Año ' + (PC.ANIO - 1)], ['mediana', 'Mediana mensual']].map(o => '<option value="' + o[0] + '"' + (o[0] === W.metodo ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>'
+      + '<label class="fld">Ajuste (%)<input type="number" step="1" data-cc="plan-ajuste" value="' + (Number(W.ajuste_pct) || 0) + '"></label>'
+      + '<label class="fld">Ingreso mensual esperado (' + F.sym + ')<input type="number" min="0" step="any" data-cc="plan-ingreso" value="' + inp(F, W.ingreso_mensual || 0) + '"></label>'
+      + '<button class="btn" data-c="plan-recalcular">Recalcular desde el historial</button></div><p class="note" style="margin-top:6px">' + esc(P.baseInfo || '') + '</p>';
+    const acc = '<div class="stack" style="margin-top:12px"><button class="btn primary" data-c="plan-guardar">Guardar presupuesto</button><button class="btn" data-c="plan-exportar">Exportar JSON</button><button class="btn" data-c="plan-importar-elegir">Importar proyectos</button><input id="cx-plan-imp" type="file" accept="application/json,.json" data-cc="plan-importar" hidden><span class="note" id="cx-plan-msg">' + (P.dirty ? 'Hay cambios sin guardar.' : '') + '</span></div>';
+    return aviso + M.card('Cómo se calcula', ctl + acc) + M.card('Proyectos y gastos poco frecuentes', '<div id="cx-plan-proys">' + proyectosHtml(C, F) + '</div>') + M.card('Gastos de todos los meses', '<div id="cx-plan-cats">' + categoriasHtml(C, F) + '</div>')
+      + '<div id="cx-plan-sum">' + resumenHtml(C, F) + '</div><div id="cx-plan-res">' + reservasHtml(C, F) + '</div>';
+  }
+  function repintar(res) {
+    const C = M.C, F = M.F(), a = document.getElementById('cx-plan-sum'); if (a) a.innerHTML = resumenHtml(C, F);
+    if (res !== false) { const b = document.getElementById('cx-plan-res'); if (b) b.innerHTML = reservasHtml(C, F); }
+  }
+  function cambio() { const P = M.C.planUI; P.dirty = true; M.msg('cx-plan-msg', 'Hay cambios sin guardar.'); }
+  function refocus(el) {
+    if (!el) return; const d = el.dataset; let s = '[data-cc="plan-res"][data-p="' + d.p + '"]' + (d.m ? '[data-m="' + d.m + '"]' : '[data-f="' + d.f + '"]');
+    const n = document.querySelector(s); if (n) { n.focus(); if (n.select) n.select(); }
+  }
+
+  function render(C) {
+    const F = M.F();
+    if (!C.D.tx.some(t => !t.borrado) && !M.puedeEscribir()) return M.vacio();
+    const w = M.puedeEscribir();
+    if (!w && !C.D.plan) return '<div class="card"><h2>Presupuesto ' + PC.ANIO + '</h2><p class="sub">Todavía no hay un presupuesto guardado. Un administrador de la familia puede crearlo.</p></div>';
+    return (C.D.plan ? seguimiento(C, F) : '') + (w ? '<section class="sec"><h2>' + (C.D.plan ? 'Editar el presupuesto' : 'Crear el presupuesto ' + PC.ANIO) + '</h2></section>' + editor(C, F) : '');
+  }
+
+  // ── Eventos del editor ──
+  M.changes['plan-cat'] = t => { const P = M.C.planUI; P.work.categorias[t.dataset.k] = M.F().desdeMoneda(num(t.value)); cambio(); repintar(false); };
+  M.changes['plan-proy'] = t => {
+    const P = M.C.planUI, p = P.work.proyectos[+t.dataset.i], f = t.dataset.f, F = M.F();
+    p[f] = f === 'monto' ? F.desdeMoneda(num(t.value)) : f === 'mes' ? Number(t.value) : t.value;
+    const pagos = PC.pagosDe(p), primero = pagos.findIndex(v => v > 0); if (primero >= 0 && (Number(p.desde) || 1) > primero + 1) p.desde = primero + 1;
+    const tr = t.closest('tr'), tot = tr && tr.querySelector('[data-tot]'); if (tot) tot.textContent = F.m(PC.totalProyecto(p));
+    cambio(); repintar();
+  };
+  M.changes['plan-res'] = t => {
+    const P = M.C.planUI, d = t.dataset, p = P.work.proyectos[+d.p], F = M.F();
+    if (d.m) { p.cuotas = p.cuotas || {}; if (t.value === '') delete p.cuotas[d.m]; else p.cuotas[d.m] = F.desdeMoneda(num(t.value)); }
+    else p[d.f] = d.f === 'ahorrado' ? F.desdeMoneda(num(t.value)) : Number(t.value);
+    cambio(); repintar(true); refocus(t);
+  };
+  M.actions['plan-parejo'] = b => { M.C.planUI.work.proyectos[+b.dataset.i].cuotas = {}; cambio(); repintar(); };
+  M.actions['plan-borrar'] = b => {
+    const P = M.C.planUI, p = P.work.proyectos[+b.dataset.i]; if (!confirm('¿Quitar «' + p.nombre + '»?')) return;
+    P.work.proyectos.splice(+b.dataset.i, 1); cambio(); const F = M.F(); document.getElementById('cx-plan-proys').innerHTML = proyectosHtml(M.C, F); repintar();
+  };
+  M.actions['plan-agregar'] = () => {
+    const P = M.C.planUI; P.work.proyectos.push({ id: nuevoId(), nombre: 'Nuevo gasto', categoria: M.C.D.ajustes.otros_nombre, frecuencia: 'unica', mes: 1, monto: 0 });
+    cambio(); document.getElementById('cx-plan-proys').innerHTML = proyectosHtml(M.C, M.F()); repintar();
+  };
+  M.changes['plan-metodo'] = t => { const P = M.C.planUI; P.work.metodo = t.value; calcularBase(P, M.C.D, false); cambio(); M.redraw(); };
+  M.changes['plan-ajuste'] = t => { M.C.planUI.work.ajuste_pct = Number(t.value) || 0; cambio(); };
+  M.changes['plan-ingreso'] = t => { M.C.planUI.work.ingreso_mensual = M.F().desdeMoneda(num(t.value)); cambio(); repintar(); };
+  M.actions['plan-recalcular'] = () => {
+    if (!confirm('Esto reemplaza los montos por categoría con el historial más el ajuste. ¿Continuar?')) return;
+    const P = M.C.planUI; calcularBase(P, M.C.D, true); cambio(); M.redraw();
+  };
+  M.actions['plan-exportar'] = () => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(M.C.planUI.work, null, 2)], { type: 'application/json' })); a.download = 'presupuesto-' + PC.ANIO + '.json'; a.click(); URL.revokeObjectURL(a.href);
+  };
+  M.actions['plan-importar-elegir'] = () => { const i = document.getElementById('cx-plan-imp'); if (i) i.click(); };
+  M.changes['plan-importar'] = async t => {
+    const f = t.files[0]; if (!f) return; const P = M.C.planUI;
+    try {
+      const lista = JSON.parse(await f.text()).proyectos; if (!Array.isArray(lista)) throw new Error('falta la lista "proyectos"');
+      for (const x of lista) {
+        const p = { id: String(x.id || nuevoId()), nombre: String(x.nombre || 'Sin nombre'), categoria: String(x.categoria || 'Otros'), frecuencia: x.frecuencia in PC.FRECUENCIAS ? x.frecuencia : 'unica',
+          mes: Math.min(12, Math.max(1, Number(x.mes) || 1)), monto: Math.max(0, Number(x.monto) || 0), desde: Math.min(12, Math.max(1, Number(x.desde) || 1)), ahorrado: Math.max(0, Number(x.ahorrado) || 0),
+          cuotas: Object.fromEntries(Object.entries(x.cuotas || {}).filter(([m, v]) => m >= 1 && m <= 12 && v >= 0).map(([m, v]) => [m, Number(v)])) };
+        const k = P.work.proyectos.findIndex(q => q.id === p.id); if (k >= 0) P.work.proyectos[k] = p; else P.work.proyectos.push(p);
+      }
+      cambio(); M.redraw();
+    } catch (e) { M.msg('cx-plan-msg', 'No se pudo importar: ' + e.message, 'err'); }
+    t.value = '';
+  };
+  M.actions['plan-guardar'] = async () => {
+    const C = M.C, P = C.planUI, W = P.work, campos = ['anio', 'metodo', 'ajuste_pct', 'categorias', 'participacion', 'proyectos', 'ingreso_mensual', 'actualizado'];
+    W.anio = PC.ANIO; W.actualizado = new Date().toISOString();
+    const data = clon(Object.fromEntries(campos.map(k => [k, W[k]])));       // "vinculos" no se toca: lo administra el seguimiento
+    try { await C.repo.guardarPlan(data, campos); C.D.plan = Object.assign({}, C.D.plan || {}, data); P.dirty = false; P.nuevo = false; M.redraw(); M.toast('Presupuesto guardado.'); }
+    catch (e) { M.msg('cx-plan-msg', 'Error al guardar: ' + e.message, 'err'); }
+  };
+
+  // ── Eventos del seguimiento ──
+  M.changes['plan-hasta'] = t => { M.C.planUI = estado(M.C); M.C.planUI.hasta = Number(t.value); M.redraw(); };
+  M.actions['plan-abrir'] = b => { const P = estado(M.C); P.abierto = P.abierto === b.dataset.id ? null : b.dataset.id; P.filtro = ''; M.redraw(); };
+  M.inputs['plan-filtro'] = t => {
+    const C = M.C, P = C.planUI; P.filtro = t.value; const x = PC.seguimiento(C.D.plan, vivas(C.D), 0).proyectos.find(y => y.p.id === P.abierto), l = document.getElementById('cx-plan-lista'); if (x && l) l.innerHTML = listaGastos(C, x);
+  };
+  M.changes['plan-vinc'] = async t => {
+    const C = M.C, P = C.planUI, id = t.dataset.tx, marcado = t.checked;
+    try { await C.repo.vincular(id, marcado ? P.abierto : null); C.D.plan.vinculos = C.D.plan.vinculos || {}; if (marcado) C.D.plan.vinculos[id] = P.abierto; else delete C.D.plan.vinculos[id]; }
+    catch (e) { M.toast('No se pudo guardar: ' + e.message); }
+    M.redraw();
+  };
+  window.addEventListener('beforeunload', e => { if (M.C.planUI && M.C.planUI.dirty) e.preventDefault(); });
+
+  M.registrar({ id: 'plan', label: 'Presupuesto ' + PC.ANIO, render });
+})(typeof self !== 'undefined' ? self : this);
