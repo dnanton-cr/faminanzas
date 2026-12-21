@@ -15,7 +15,9 @@
   const provider = new firebase.auth.GoogleAuthProvider();
 
   function renderApp() {
-    if (typeof render === "function") render();
+    if (typeof window.faminanzasRender === "function") {
+      window.faminanzasRender();
+    }
   }
 
   function createPanel() {
@@ -52,6 +54,7 @@
 
     auth.onAuthStateChanged(async function (user) {
       window.faminanzasUser = null;
+      renderApp();
 
       if (!user) {
         status.textContent = "Debes iniciar sesión para continuar.";
@@ -89,6 +92,8 @@
           familyId: "nz",
           role: member.role
         };
+
+        renderApp();
 
         const roleName =
           member.role === "admin" ? "Administrador" : "Lector";
