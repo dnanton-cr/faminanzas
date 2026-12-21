@@ -329,7 +329,7 @@ var alerts=function(){var c=byCat('out');return Object.keys(BUD).filter(function
 /* ---------- Formato ---------- */
 var nf=new Intl.NumberFormat('es-CR',{maximumFractionDigits:0});
 var nf1=new Intl.NumberFormat('es-CR',{maximumFractionDigits:1});
-var sym=function(){return S.cur==='CRC'?'₡':'US$'};
+var sym=function(){return S.cur==='CRC'?'₡':'US$';};
 var cv=function(n){return S.cur==='CRC'?n:n/RATE};
 var money=function(n){var v=Math.round(cv(n));return(v<0?'−':'')+sym()+nf.format(Math.abs(v))};
 var moneyC=function(n){var v=cv(n),a=Math.abs(v),s=v<0?'−':'';if(a>=1e6)return s+sym()+nf1.format(a/1e6)+' M';if(a>=1e3)return s+sym()+nf.format(Math.round(a/1e3))+' mil';return s+sym()+nf.format(Math.round(a))};
@@ -513,6 +513,11 @@ function render(){
   var user = window.faminanzasUser;
   var allowed = viewsForRole();
 
+  var app = document.querySelector('.app');
+  if (app) {
+    app.hidden = true;
+  }
+
   if (!user || !user.role) {
     $('#nav').innerHTML = '';
     $('#title').textContent = 'Acceso restringido';
@@ -529,6 +534,10 @@ function render(){
       '<div class="card"><h2>No tienes acceso a esta familia</h2>' +
       '<p>Tu cuenta no está autorizada para consultar estos datos.</p></div>';
     return;
+  }
+
+  if (app) {
+    app.hidden = false;
   }
 
   var id = location.hash.slice(1);
