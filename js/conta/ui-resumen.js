@@ -125,5 +125,72 @@
       + M.card('Gasto de los últimos meses', Ch.bars({ labels: ms.map(Core.nombreMes), aria: 'Gasto por mes', series: [{ name: 'Gasto', color: 'var(--c2)', values: ms.map(m => porMes[m] || 0) }], fmt: F.c, fmtFull: F.m })) + '</section>';
   };
 
+  // Tablero principal de Faminanzas para administradores de una familia real (sin datos ficticios).
+  M.tableroReal = function () {
+    const C = M.C;
+    if (C.estado === 'error') return '<div class="card"><h2>No se pudo cargar el tablero</h2><p class="neg">' + esc(C.error) + '</p><div class="stack" style="margin-top:12px"><button class="btn primary" data-c="reintentar">Reintentar</button></div></div>';
+    if (C.estado !== 'listo') return '<div class="card"><h2>Cargando resultados de la familia…</h2><p class="sub">Leyendo los datos reales de tu familia.</p></div>';
+    const D = C.D, F = M.F();
+    if (!D.tx.length && !D.ingresos.length) {
+      return '<div class="card"><h2>Todavía no hay datos reales cargados</h2>'
+        + '<p class="sub">Esta es la vista real de tu familia (' + esc(C.user && C.user.familyId ? C.user.familyId : '') + '). '
+        + 'Migra los datos desde <b>Finanzas_NZ</b> o carga tu primer estado de cuenta en <b>Contabilidad</b>.</p>'
+        + '<div class="stack" style="margin-top:12px"><a class="btn primary" href="#contabilidad">Ir a Contabilidad</a></div></div>';
+    }
+    const mes = M.mesActual(), r = Core.resumenMes(D, mes, root.PlanCore), personas = Core.listaPersonas(D);
+    const ahorro = r.hayIngreso ? r.balance / r.ingreso : null;
+    const ms = Core.serieMeses(D, mes, 6);
+    const porMesG = Core.agregar(D.tx.filter(t => !t.borrado), t => t.mes);
+    const pt = r.presupuesto && r.presupuesto.total != null ? r.presupuesto.total : null;
+    const alertas = [];
+    if (r.presupuesto && r.presupuesto.por_categoria) {
+      Object.entries(r.presupuesto.por_categoria).forEach(([cat, tope]) => {
+        const real = r.porCat[cat] || 0;
+        if (tope > 0 && real >= tope * 0.9) alertas.push({ cat, real, tope, pct: real / tope });
+      });
+    }
+    alertas.sort((a, b) => b.pct - a.pct);
+    const kpis = '<section class="kpis">'
+      + M.kpi('Ingresos del mes', F.c(r.ingreso), 'aportes mensuales y esporádicos')
+      + M.kpi('Gastos del mes', F.c(r.gasto), r.txs.length + ' movimientos registrados')
+      + M.kpi('Balance del mes', r.hayIngreso ? F.c(r.balance) : '—', ahorro != null ? 'ahorro del ' + F.pc(ahorro) + ' de los ingresos' : 'sin ingresos registrados', r.hayIngreso ? (r.balance >= 0 ? 'good' : 'warn') : '')
+      + M.kpi('Presupuesto', pt != null ? F.c(pt) : '—', pt != null ? (r.gasto <= pt ? 'disponible ' + F.c(pt - r.gasto) : 'excedido en ' + F.c(r.gasto - pt)) : 'sin presupuesto del mes', pt != null && r.gasto > pt ? 'warn' : '')
+      + '</section>';
+    const barras = Ch.bars({
+      labels: ms.map(Core.nombreMes),
+      aria: 'Ingresos y gastos de los últimos 6 meses',
+      fmt: F.c, fmtFull: F.m,
+      series: [
+        { name: 'Ingresos', color: 'var(--c1)', values: ms.map(m => Core.ingresoTotalMes(D, m)) },
+        { name: 'Gastos', color: 'var(--c2)', values: ms.map(m => porMesG[m] || 0) }
+      ]
+    });
+    const donut = Ch.donut({
+      items: Object.entries(r.porCat).map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value),
+      fmt: F.c, fmtFull: F.m, center: Core.nombreMes(mes), aria: 'Gasto por categoría', vacio: 'Sin gastos este mes.'
+    });
+    const topCat = Object.entries(r.porCat).sort((a, b) => b[1] - a[1])[0];
+    const informe = 'En ' + Core.nombreMes(mes) + ', la familia registró ' + F.m(r.gasto) + ' en gastos'
+      + (r.hayIngreso ? ' frente a ' + F.m(r.ingreso) + ' en ingresos (' + (r.balance >= 0 ? 'superávit' : 'déficit') + ' de ' + F.m(Math.abs(r.balance)) + ').' : ' (sin ingresos registrados para este mes).')
+      + (topCat ? ' La categoría principal fue ' + esc(topCat[0]) + ' (' + F.m(topCat[1]) + ').' : '')
+      + (alertas.length ? ' Hay ' + alertas.length + (alertas.length === 1 ? ' categoría' : ' categorías') + ' cerca o sobre su presupuesto.' : '');
+    const reqAt = alertas.length
+      ? '<div class="list">' + alertas.slice(0, 6).map(a => '<div class="row"><div>Presupuesto de ' + esc(a.cat) + '<small>' + F.c(a.real) + ' de ' + F.c(a.tope) + '</small></div><span class="chip ' + (a.pct > 1 ? 'bad' : 'warn') + '">' + F.pc(a.pct) + '</span></div>').join('') + '</div>'
+      : '<p class="note">' + (r.presupuesto ? 'Ninguna categoría supera el 90% de su presupuesto este mes.' : 'Define un presupuesto en Contabilidad para ver alertas aquí.') + '</p>';
+    const perRows = personas.map(p => {
+      const ing = Core.ingresoPersonaMes(D, p, mes), aho = Core.ahorroPersonaMes(D, p, mes), gas = r.porPer[p] || 0, neto = ing + aho - gas;
+      return '<div class="row"><div>' + esc(p) + '<small>Ing. ' + F.c(ing) + ' · Aho. ' + F.c(aho) + ' · Gas. ' + F.c(gas) + '</small></div><span class="n ' + (neto >= 0 ? 'pos' : 'neg') + '">' + F.c(neto) + '</span></div>';
+    }).join('');
+    const barra = '<div class="stack">' + M.selectMes()
+      + '<span class="chip brand">Datos reales · Familia ' + esc(C.user && C.user.familyId ? C.user.familyId : '') + '</span>'
+      + '<a class="btn sm" href="#contabilidad" style="margin-left:auto">Abrir Contabilidad</a></div>';
+    return barra + kpis
+      + '<section class="grid two">' + M.card('Ingresos y gastos, últimos 6 meses', barras) + M.card('Gasto por categoría', donut) + '</section>'
+      + '<section class="grid two">'
+      + M.card('Informe de la familia', '<p>' + informe + '</p><div class="stack" style="margin-top:12px"><a class="btn primary" href="#contabilidad">Ver detalle en Contabilidad</a></div>')
+      + M.card('Requiere atención', reqAt) + '</section>'
+      + M.card('Aporte neto por persona <span class="note">ingresos + ahorro − gastos</span>', '<div class="list">' + perRows + '</div>');
+  };
+
   M.registrar({ id: 'resumen', label: 'Resumen', render });
 })(typeof self !== 'undefined' ? self : this);
