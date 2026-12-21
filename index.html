@@ -565,7 +565,11 @@ function render(){
       ICON.inversiones + '</svg>Para inversionistas</a>';
   }
 
-  $('#view').innerHTML = VIEWFN[v.id]();
+  if (user.role === 'reader' && v.id === 'tablero') {
+    $('#view').innerHTML = vTableroReader();
+  } else {
+    $('#view').innerHTML = VIEWFN[v.id]();
+  }
 
   document.querySelectorAll('[data-a="cur"]').forEach(function (b) {
     b.setAttribute(
