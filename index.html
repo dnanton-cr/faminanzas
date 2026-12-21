@@ -357,6 +357,38 @@ var VIEWS=[
  {id:'proyectos',nav:'Proyectos',title:'Proyectos'},
  {id:'tareas',nav:'Tareas',title:'Tareas y automatización'}
 ];
+
+  var viewsForRole = function () {
+  var role = window.faminanzasUser && window.faminanzasUser.role;
+
+  if (role === 'reader') {
+    return VIEWS.filter(function (view) {
+      return view.id === 'tablero';
+    });
+  }
+
+  return VIEWS;
+  };
+  
+  var applyRoleNavigation = function () {
+    var role = window.faminanzasUser && window.faminanzasUser.role;
+  
+    if (!role) return;
+  
+    document.body.setAttribute('data-user-role', role);
+  
+    document.querySelectorAll('[data-view], [data-nav-view]').forEach(function (element) {
+      var viewId = element.dataset.view || element.dataset.navView;
+      var allowed = role !== 'reader' || viewId === 'tablero';
+  
+      element.hidden = !allowed;
+    });
+  };
+  
+  document.addEventListener('faminanzas-role-ready', function () {
+    applyRoleNavigation();
+  });
+
 var av=function(k){var m=MEM[k];return '<span class="av" style="--mc:var('+m.c+')" title="'+m.n+' ('+m.r+')">'+m.n[0]+'</span>'};
 var avs=function(a){return '<span class="avs">'+a.map(av).join('')+'</span>'};
 var chip=function(t,c){return '<span class="chip '+(c||'')+'">'+t+'</span>'};
@@ -480,7 +512,7 @@ var VIEWFN={tablero:vTablero,objetivos:vObjetivos,contabilidad:vConta,inversione
 function render(){
  var id=location.hash.slice(1),v=VIEWS.filter(function(x){return x.id===id})[0]||VIEWS[0];
  $('#title').textContent=v.title;
- $('#nav').innerHTML=VIEWS.map(function(x){return '<a class="nv" href="#'+x.id+'"'+(x.id===v.id?' aria-current="page"':'')+'><svg viewBox="0 0 24 24" aria-hidden="true">'+ICON[x.id==='clientes'?'clientes':x.id]+'</svg>'+x.nav+'</a>'}).join('')+'<a class="nv" href="inversionistas.html"><svg viewBox="0 0 24 24" aria-hidden="true">'+ICON.inversiones+'</svg>Para inversionistas</a>';
+ $('#nav').innerHTML=viewsForRole().map(function(x){return '<a class="nv" href="#'+x.id+'"'+(x.id===v.id?' aria-current="page"':'')+'><svg viewBox="0 0 24 24" aria-hidden="true">'+ICON[x.id==='clientes'?'clientes':x.id]+'</svg>'+x.nav+'</a>'}).join('')+'<a class="nv" href="inversionistas.html"><svg viewBox="0 0 24 24" aria-hidden="true">'+ICON.inversiones+'</svg>Para inversionistas</a>';
  $('#view').innerHTML=VIEWFN[v.id]();
  document.querySelectorAll('[data-a="cur"]').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.v===S.cur))});
 }

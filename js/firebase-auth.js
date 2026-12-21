@@ -84,6 +84,10 @@
         role: member.role
       };
 
+      document.dispatchEvent(new CustomEvent('faminanzas-role-ready', {
+        detail: window.faminanzasUser
+      }));
+
       console.log("Acceso autorizado:", window.faminanzasUser);
     } catch (error) {
       console.error(error);
