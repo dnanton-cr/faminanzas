@@ -575,6 +575,8 @@ function render(){
   });
 }
 
+window.faminanzasRender = render;
+  
 var tt;function toast(m){var t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(function(){t.classList.remove('on')},3200)}
 function openModal(html){$('#sheet').innerHTML=html;$('#modal').hidden=false;var b=$('#sheet [data-a="close"]');if(b)b.focus()}
 function closeModal(){$('#modal').hidden=true}
