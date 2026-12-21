@@ -8,8 +8,12 @@
     appId: "1:397626969769:web:335267b0ff4b80f91f23b8"
   };
 
-  firebase.initializeApp(config);
+  if (!firebase.apps.length) {
+    firebase.initializeApp(config);
+  }
+
   const auth = firebase.auth();
+  const db = firebase.firestore();
   const provider = new firebase.auth.GoogleAuthProvider();
 
   const box = document.createElement("div");
@@ -17,20 +21,30 @@
   box.style.margin = "16px";
   box.innerHTML = `
     <h2>Acceso a Faminanzas</h2>
-    <p id="auth-status">Inicia sesión para continuar.</p>
+    <p id="auth-status">Verificando sesión...</p>
     <button class="btn primary" id="login">Entrar con Google</button>
     <button class="btn" id="logout" hidden>Cerrar sesión</button>
   `;
+
   document.body.prepend(box);
 
   const status = box.querySelector("#auth-status");
   const login = box.querySelector("#login");
   const logout = box.querySelector("#logout");
 
-  login.onclick = () => auth.signInWithPopup(provider);
-  logout.onclick = () => auth.signOut();
+  login.addEventListener("click", async () => {
+    status.textContent = "Abriendo Google...";
+    try {
+      await auth.signInWithPopup(provider);
+    } catch (error) {
+      console.error(error);
+      status.textContent = "No fue posible iniciar sesión: " + error.message;
+    }
+  });
 
-  auth.onAuthStateChanged(user => {
+  logout.addEventListener("click", () => auth.signOut());
+
+  auth.onAuthStateChanged(async user => {
     if (!user) {
       status.textContent = "Debes iniciar sesión para continuar.";
       login.hidden = false;
@@ -38,8 +52,43 @@
       return;
     }
 
-    status.textContent = `Sesión activa: ${user.email}`;
     login.hidden = true;
     logout.hidden = false;
+    status.textContent = "Verificando acceso a la familia...";
+
+    try {
+      const ref = db
+        .collection("families")
+        .doc("nz")
+        .collection("members")
+        .doc(user.uid);
+
+      const snapshot = await ref.get();
+
+      if (!snapshot.exists || snapshot.data().active !== true) {
+        status.textContent = "Tu usuario no tiene acceso a esta familia.";
+        logout.hidden = false;
+        return;
+      }
+
+      const member = snapshot.data();
+      const roleName = member.role === "admin" ? "Administrador" : "Lector";
+
+      status.textContent =
+        `Sesión activa: ${user.email} · Rol: ${roleName}`;
+
+      window.faminanzasUser = {
+        uid: user.uid,
+        email: user.email,
+        familyId: "nz",
+        role: member.role
+      };
+
+      console.log("Acceso autorizado:", window.faminanzasUser);
+    } catch (error) {
+      console.error(error);
+      status.textContent =
+        "No se pudo verificar la membresía. Revisa las reglas de Firestore.";
+    }
   });
 })();
