@@ -329,7 +329,7 @@ var alerts=function(){var c=byCat('out');return Object.keys(BUD).filter(function
 /* ---------- Formato ---------- */
 var nf=new Intl.NumberFormat('es-CR',{maximumFractionDigits:0});
 var nf1=new Intl.NumberFormat('es-CR',{maximumFractionDigits:1});
-var sym=function(){return S.cur==='CRC'?'₡':'US$'};
+var sym=function(){return S.cur==='CRC'?'₡':'US$';};
 var cv=function(n){return S.cur==='CRC'?n:n/RATE};
 var money=function(n){var v=Math.round(cv(n));return(v<0?'−':'')+sym()+nf.format(Math.abs(v))};
 var moneyC=function(n){var v=cv(n),a=Math.abs(v),s=v<0?'−':'';if(a>=1e6)return s+sym()+nf1.format(a/1e6)+' M';if(a>=1e3)return s+sym()+nf.format(Math.round(a/1e3))+' mil';return s+sym()+nf.format(Math.round(a))};
@@ -358,18 +358,18 @@ var VIEWS=[
  {id:'tareas',nav:'Tareas',title:'Tareas y automatización'}
 ];
 
-  var viewsForRole = function () {
-  var role = window.faminanzasUser && window.faminanzasUser.role;
-
+var viewsForRole = function () {
+  var role = window.faminanzasUser &&
+             window.faminanzasUser.role;
+  if (role === 'admin') return VIEWS;
   if (role === 'reader') {
     return VIEWS.filter(function (view) {
       return view.id === 'tablero';
     });
   }
-
-  return VIEWS;
-  };
-  
+  return [];
+};
+    
   var applyRoleNavigation = function () {
     var role = window.faminanzasUser && window.faminanzasUser.role;
   
@@ -510,12 +510,73 @@ var VIEWFN={tablero:vTablero,objetivos:vObjetivos,contabilidad:vConta,inversione
 
 /* ---------- Render y eventos ---------- */
 function render(){
- var id=location.hash.slice(1),v=VIEWS.filter(function(x){return x.id===id})[0]||VIEWS[0];
- $('#title').textContent=v.title;
- $('#nav').innerHTML=viewsForRole().map(function(x){return '<a class="nv" href="#'+x.id+'"'+(x.id===v.id?' aria-current="page"':'')+'><svg viewBox="0 0 24 24" aria-hidden="true">'+ICON[x.id==='clientes'?'clientes':x.id]+'</svg>'+x.nav+'</a>'}).join('')+'<a class="nv" href="inversionistas.html"><svg viewBox="0 0 24 24" aria-hidden="true">'+ICON.inversiones+'</svg>Para inversionistas</a>';
- $('#view').innerHTML=VIEWFN[v.id]();
- document.querySelectorAll('[data-a="cur"]').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.v===S.cur))});
+  var user = window.faminanzasUser;
+  var allowed = viewsForRole();
+
+  var app = document.querySelector('.app');
+  if (app) {
+    app.hidden = true;
+  }
+
+  if (!user || !user.role) {
+    $('#nav').innerHTML = '';
+    $('#title').textContent = 'Acceso restringido';
+    $('#view').innerHTML =
+      '<div class="card"><h2>Inicia sesión para continuar</h2>' +
+      '<p>Debes validar tu cuenta para consultar Faminanzas.</p></div>';
+    return;
+  }
+
+  if (!allowed.length) {
+    $('#nav').innerHTML = '';
+    $('#title').textContent = 'Acceso denegado';
+    $('#view').innerHTML =
+      '<div class="card"><h2>No tienes acceso a esta familia</h2>' +
+      '<p>Tu cuenta no está autorizada para consultar estos datos.</p></div>';
+    return;
+  }
+
+  if (app) {
+    app.hidden = false;
+  }
+
+  var id = location.hash.slice(1);
+  var v = allowed.filter(function (x) {
+    return x.id === id;
+  })[0] || allowed[0];
+
+  if (location.hash !== '#' + v.id) {
+    history.replaceState(null, '', '#' + v.id);
+  }
+
+  $('#title').textContent = v.title;
+
+  $('#nav').innerHTML = allowed.map(function (x) {
+    return '<a class="nv" href="#' + x.id + '"' +
+      (x.id === v.id ? ' aria-current="page"' : '') +
+      '><svg viewBox="0 0 24 24" aria-hidden="true">' +
+      ICON[x.id] + '</svg>' + x.nav + '</a>';
+  }).join('');
+
+  if (user.role === 'admin') {
+    $('#nav').innerHTML +=
+      '<a class="nv" href="inversionistas.html">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      ICON.inversiones + '</svg>Para inversionistas</a>';
+  }
+
+  $('#view').innerHTML = VIEWFN[v.id]();
+
+  document.querySelectorAll('[data-a="cur"]').forEach(function (b) {
+    b.setAttribute(
+      'aria-pressed',
+      String(b.dataset.v === S.cur)
+    );
+  });
 }
+
+window.faminanzasRender = render;
+  
 var tt;function toast(m){var t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(function(){t.classList.remove('on')},3200)}
 function openModal(html){$('#sheet').innerHTML=html;$('#modal').hidden=false;var b=$('#sheet [data-a="close"]');if(b)b.focus()}
 function closeModal(){$('#modal').hidden=true}
