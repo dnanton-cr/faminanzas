@@ -1,0 +1,29 @@
+# Credenciales y cuentas de servicio de Firebase (¡NO subir!)
+*-service-account*.json
+*service-account*.json
+*firebase-adminsdk*.json
+firebase-key.json
+*.pem
+*.key
+.env
+.env.*
+!.env.example
+
+# Datos financieros locales
+data/
+*.pdf
+*.csv
+*.xlsx
+*.xls
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node / Vercel / Editor / SO
+node_modules/
+.vercel/
+.DS_Store
+Thumbs.db
