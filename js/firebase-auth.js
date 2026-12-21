@@ -84,6 +84,16 @@
         role: member.role
       };
 
+      if (typeof render === 'function') {
+        render();
+      }
+
+      window.faminanzasUser = null;
+      
+      if (typeof render === 'function') {
+        render();
+      }
+
       document.dispatchEvent(new CustomEvent('faminanzas-role-ready', {
         detail: window.faminanzasUser
       }));
