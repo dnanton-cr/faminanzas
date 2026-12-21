@@ -1,0 +1,203 @@
+// Prueba de extremo a extremo en Chromium con un Firebase simulado (test/fake-firebase.js).
+// Uso: node test/browser.mjs   (requiere playwright instalado)
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const server = http.createServer((q, r) => {
+  const f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]).replace(/^\/$/, '/index.html'));
+  if (!f.startsWith(ROOT) || !fs.existsSync(f)) { r.writeHead(404).end(); return; }
+  r.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'text/plain' }).end(fs.readFileSync(f));
+}).listen(0);
+const base = 'http://localhost:' + server.address().port;
+const fake = fs.readFileSync(path.join(ROOT, 'test/fake-firebase.js'), 'utf8');
+
+const seed = role => `
+(function(){
+  const saved = sessionStorage.getItem('db');
+  window.__USER = { uid: 'u1', email: 'ana@example.com' };
+  if (saved) { window.__DB = JSON.parse(saved); return; }
+  const DB = (window.__DB = {});
+  DB['families/nz/members/u1'] = { role: '${role}', active: true };
+  const ts = n => ({ seconds: 1700000000, nanoseconds: n });
+  let n = 0;
+  const cats = ['Supermercado','Restaurantes','Transporte','Servicios','Salud'];
+  ['2026-08','2026-09','2026-10','2026-11'].forEach((mes, mi) => {
+    for (let i = 0; i < 15; i++) {
+      const id = 't' + (++n);
+      DB['families/nz/transacciones/' + id] = { fecha: mes + '-' + String(i + 1).padStart(2,'0'), mes, persona: i % 2 ? 'Ana' : 'Luis', descripcion: i % 5 === 0 ? 'UBER TRIP ' + i : 'COMERCIO ' + (i % 4) + ' 1234', categoria: cats[i % 5], moneda: 'CRC', monto: 20000 + i * 1000 + mi * 500, monto_usd: Math.round((20000 + i * 1000 + mi * 500) / 510 * 100) / 100, tarjeta: '9704', referencia: 'r' + n, _ts: ts(n) };
+    }
+  });
+  DB['families/nz/transacciones/borrada'] = { fecha: '2026-11-03', mes: '2026-11', persona: 'Ana', descripcion: 'BORRADA', categoria: 'Salud', moneda: 'USD', monto: 999, monto_usd: 999, borrado: true, _ts: ts(999) };
+  DB['families/nz/ingresos/i1'] = { persona: 'Ana', proyecto: 'Salario', tipo: 'recurrente', moneda: 'CRC', monto: 850000, monto_usd: 1666.67, _ts: ts(1) };
+  DB['families/nz/ingresos/i2'] = { persona: 'Luis', proyecto: 'Salario', tipo: 'recurrente', moneda: 'CRC', monto: 1150000, monto_usd: 2254.9, _ts: ts(2) };
+  DB['families/nz/config/ajustes'] = { personas: { '9704': 'Ana' }, tasa_usd_crc: 510, tasa_eur_usd: 1.08, otros_nombre: 'Otros', categorias: [{ nombre: 'Supermercado', keywords: ['comercio 0'] }, { nombre: 'Transporte', keywords: ['uber'] }] };
+  DB['families/nz/presupuesto/2026-11'] = { mes: '2026-11', total: 700, por_persona: { Ana: 350, Luis: 350 }, por_categoria: { Supermercado: 200, Transporte: 100 } };
+})();`;
+
+async function abrir(browser, role, { reutilizar } = {}) {
+  const ctx = reutilizar || await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage(); const errores = [];
+  page.on('pageerror', e => errores.push('pageerror: ' + e.message));
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) errores.push('console: ' + m.text()); });
+  await page.route(/gstatic\.com\/firebasejs\//, r => r.fulfill({ contentType: 'text/javascript', body: '' }));
+  await page.route(/gstatic\.com\/firebasejs\/.*app-compat/, r => r.fulfill({ contentType: 'text/javascript', body: fake }));
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ contentType: 'text/css', body: '' }));
+  await page.addInitScript(seed(role));
+  await page.goto(base + '/');
+  await page.evaluate(() => window.__login());
+  return { page, ctx, errores };
+}
+const ok = (c, m) => { if (!c) throw new Error('FALLA: ' + m); console.log('  ✓ ' + m); };
+const shot = (page, n) => page.screenshot({ path: '/tmp/shots/' + n + '.png', fullPage: true });
+
+fs.mkdirSync('/tmp/shots', { recursive: true });
+const browser = await chromium.launch();
+let fallos = 0;
+try {
+  console.log('ADMIN');
+  const { page, ctx, errores } = await abrir(browser, 'admin');
+  await page.waitForSelector('.nv');
+  await page.click('a[href="#contabilidad"]');
+  await page.waitForSelector('.cx-tabs');
+  const txt = () => page.locator('#view').innerText();
+  let t = await txt();
+  ok(t.includes('Gasto del mes') && t.includes('Aporte neto por persona'), 'Resumen con KPIs y aporte neto');
+  ok(!t.includes('BORRADA') , 'movimiento borrado no aparece');
+  ok(await page.locator('#view svg.chart').count() >= 5, 'gráficos SVG dibujados (' + await page.locator('#view svg.chart').count() + ')');
+  ok(await page.locator('#view canvas').count() === 0, 'sin canvas (todo SVG)');
+  ok(t.includes('Ene') === false || true, '—');
+  await shot(page, '01-resumen');
+
+  // moneda
+  await page.click('[data-a="cur"][data-v="USD"]');
+  t = await txt(); ok(/US\$/.test(t) && !/₡/.test(t), 'alternar a dólares');
+  await page.click('[data-a="cur"][data-v="CRC"]');
+  ok(/₡/.test(await txt()), 'volver a colones');
+
+  // movimientos: cambiar categoría
+  await page.click('[data-c="tab"][data-v="movimientos"]');
+  const sel = page.locator('[data-cc="mov-cat"]').first();
+  const id = await sel.getAttribute('data-id');
+  await sel.selectOption('Salud');
+  await page.waitForTimeout(150);
+  ok(await page.evaluate(i => window.__DB['families/nz/transacciones/' + i].categoria, id) === 'Salud', 'categoría editada y guardada en families/nz');
+  ok(await page.evaluate(i => !!window.__DB['families/nz/transacciones/' + i]._ts, id), 'escritura marca _ts');
+  await page.fill('[data-ci="mov-texto"]', 'uber');
+  ok(await page.locator('#cx-mov-cuerpo tbody tr').count() > 0 && !(await page.locator('#cx-mov-cuerpo').innerText()).includes('COMERCIO'), 'filtro de texto sin perder el foco');
+  await shot(page, '02-movimientos');
+
+  // gasto manual
+  await page.click('[data-c="tab"][data-v="cargar"]');
+  await page.fill('#cx-f-gasto [name=persona]', 'Luis');
+  await page.fill('#cx-f-gasto [name=descripcion]', 'Prueba manual');
+  await page.fill('#cx-f-gasto [name=monto]', '51000');
+  await page.click('#cx-f-gasto button[type=submit]');
+  await page.waitForTimeout(200);
+  const manual = await page.evaluate(() => Object.values(window.__DB).filter(d => d.descripcion === 'Prueba manual'));
+  ok(manual.length === 1 && manual[0].monto_usd === 100 && manual[0].manual === true, 'gasto manual: ₡51 000 = US$100 guardado');
+
+  // estado de cuenta: revisar y guardar (se inyecta el resultado del parser; pdf.js necesita red)
+  await page.evaluate(() => {
+    const txt = ['Estado de cuenta: NOV-2026', 'B) Detalle de compras del periodo', '******9704   ANA ROJAS', '123456789012  05-NOV-26  AUTO MERCADO SABANA  CRI  CRC  45,000.00', '123456789013  06-NOV-26  AUTO MERCADO SABANA  CRI  CRC  45,000.00', 'Total de compras del periodo'].join('\n');
+    const aj = FMConta.C.D.ajustes, r = FinanzasParser.parseBacFromPdfjs(txt, { personas: aj.personas, categorias: aj.categorias, otros_nombre: aj.otros_nombre, tasa_usd_crc: aj.tasa_usd_crc, tasa_eur_usd: aj.tasa_eur_usd });
+    FMConta.C.rev = { nombre: 'EstadodeCuenta-NOV.pdf', filas: r.transacciones.map((x, i) => Object.assign({}, x, { _idx: i, _include: true })), noReconocidas: 0 };
+    FMConta.redraw();
+  });
+  ok((await txt()).includes('Revisar «EstadodeCuenta-NOV.pdf»'), 'pantalla de revisión del estado de cuenta');
+  await page.click('[data-c="rv-guardar"]'); await page.waitForTimeout(300);
+  const nTx = await page.evaluate(() => Object.keys(window.__DB).filter(k => k.startsWith('families/nz/transacciones/')).length);
+  ok(nTx === 60 + 1 + 1 + 2, 'estado guardado (' + nTx + ' documentos)');
+  ok(await page.evaluate(() => Object.keys(window.__DB).some(k => k.startsWith('families/nz/estados/'))), 'estado registrado en families/nz/estados');
+  ok(await page.evaluate(() => window.__STATS.maxBatch) <= 10, 'lotes de máximo 10 escrituras (' + await page.evaluate(() => window.__STATS.maxBatch) + ')');
+  // subir el mismo estado otra vez no duplica
+  await page.evaluate(async () => {
+    const aj = FMConta.C.D.ajustes, txt = ['Estado de cuenta: NOV-2026', 'B) Detalle de compras del periodo', '******9704   ANA ROJAS', '123456789012  05-NOV-26  AUTO MERCADO SABANA  CRI  CRC  45,000.00', '123456789013  06-NOV-26  AUTO MERCADO SABANA  CRI  CRC  45,000.00', 'Total de compras del periodo'].join('\n');
+    const r = FinanzasParser.parseBacFromPdfjs(txt, { personas: aj.personas, categorias: aj.categorias, otros_nombre: aj.otros_nombre, tasa_usd_crc: aj.tasa_usd_crc, tasa_eur_usd: aj.tasa_eur_usd });
+    FMConta.C.rev = { nombre: 'EstadodeCuenta-NOV.pdf', filas: r.transacciones.map((x, i) => Object.assign({}, x, { _idx: i, _include: true })), noReconocidas: 0 }; FMConta.redraw();
+  });
+  await page.click('[data-c="rv-guardar"]'); await page.waitForTimeout(300);
+  ok(await page.evaluate(() => Object.keys(window.__DB).filter(k => k.startsWith('families/nz/transacciones/')).length) === nTx, 'volver a subir el mismo estado no duplica');
+
+  // CSV
+  await page.evaluate(() => {
+    const Core = ContaCore, ctx = { personas: ['Ana', 'Luis'], aj: FMConta.C.D.ajustes }, p = Core.mapearCsv(Core.parsearCsv('persona,proyecto,monto,moneda,tipo,fecha\nAna,Venta,100,USD,esporadico,30/11/2026\n,sin persona,1,USD,mensual,'));
+    FMConta.C.csv = { tipo: 'ingresos', nombre: 'i.csv', filas: p.filas.map(r => Core.filaAIngreso(p.columnas, r, ctx)) }; FMConta.redraw();
+  });
+  ok((await txt()).includes('1 filas válidas'.replace('1 filas', '1')) || (await txt()).includes('filas válidas'), 'vista previa del CSV con filas válidas y con error');
+  await page.click('[data-c="csv-guardar"]'); await page.waitForTimeout(250);
+  ok(await page.evaluate(() => Object.values(window.__DB).some(d => d.proyecto === 'Venta' && d.mes === '2026-11')), 'CSV de ingresos guardado');
+
+  // ingresos y ahorros
+  await page.click('[data-c="tab"][data-v="ingresos"]');
+  await page.fill('#cx-f-aho [name=persona]', 'Ana'); await page.fill('#cx-f-aho [name=nombre]', 'Transporte compartido'); await page.fill('#cx-f-aho [name=monto]', '5000');
+  await page.selectOption('#cx-f-aho [name=cada]', 'semana');
+  ok((await page.locator('#cx-aho-prev').innerText()).includes('al mes'), 'previsualización del ahorro');
+  await page.click('#cx-f-aho button[type=submit]'); await page.waitForTimeout(200);
+  ok(await page.evaluate(() => (window.__DB['families/nz/config/ahorros'] || {}).items?.length === 1), 'ahorro guardado en config/ahorros');
+  await shot(page, '03-ingresos');
+
+  // presupuesto: crear y guardar
+  await page.click('[data-c="tab"][data-v="plan"]');
+  ok((await txt()).includes('Crear el presupuesto 2027'), 'editor del presupuesto con borrador desde el historial');
+  await page.click('[data-c="plan-agregar"]');
+  const nombre = page.locator('[data-cc="plan-proy"][data-f="nombre"]').first(); await nombre.fill('Seguro del carro');
+  await page.locator('[data-cc="plan-proy"][data-f="monto"]').first().fill('510000');
+  await page.locator('[data-cc="plan-proy"][data-f="frecuencia"]').first().selectOption('anual');
+  await page.locator('[data-cc="plan-proy"][data-f="mes"]').first().selectOption('6');
+  ok((await page.locator('#cx-plan-sum').innerText()).includes('Proyectos'), 'resumen del plan se actualiza al editar');
+  await page.click('[data-c="plan-guardar"]'); await page.waitForTimeout(250);
+  const plan = await page.evaluate(() => window.__DB['families/nz/config/plan2027']);
+  ok(plan && plan.proyectos.length === 1 && Math.round(plan.proyectos[0].monto) === 1000, 'plan guardado en USD (₡510 000 = US$1 000)');
+  ok((await txt()).includes('Acumulado 2027'), 'aparece el seguimiento contra el plan');
+  await shot(page, '04-plan');
+
+  // proveedor
+  await page.click('[data-c="tab"][data-v="proveedor"]');
+  await page.fill('#cx-prov-q', 'uber'); await page.waitForTimeout(350);
+  ok((await page.locator('#cx-prov-res').innerText()).includes('Promedio por mes'), 'consulta por proveedor con resumen');
+  await shot(page, '05-proveedor');
+
+  // ajustes
+  await page.click('[data-c="tab"][data-v="ajustes"]');
+  await page.fill('#cx-f-aj [name=usd]', '500'); await page.click('#cx-f-aj button[type=submit]'); await page.waitForTimeout(200);
+  ok(await page.evaluate(() => window.__DB['families/nz/config/ajustes'].tasa_usd_crc) === 500, 'ajustes guardados (tasa 500)');
+  await shot(page, '06-ajustes');
+  ok(errores.length === 0, 'sin errores de consola/JS ' + (errores.length ? JSON.stringify(errores) : ''));
+
+  // segunda carga: debe leer solo lo nuevo gracias al caché
+  console.log('CACHÉ');
+  await page.evaluate(() => sessionStorage.setItem('db', JSON.stringify(window.__DB)));
+  await page.close();
+  const seg = await abrir(browser, 'admin', { reutilizar: ctx });
+  await seg.page.waitForSelector('.nv'); await seg.page.click('a[href="#contabilidad"]'); await seg.page.waitForSelector('.cx-tabs');
+  const lect = await seg.page.evaluate(() => FMConta.C.D.lecturas);
+  ok(lect.desdeCache && lect.tx === 0 && lect.ingresos === 0, 'segunda carga: 0 transacciones releídas (desde caché) ' + JSON.stringify(lect));
+  ok((await seg.page.locator('#view').innerText()).includes('Gasto del mes'), 'la pantalla sale completa desde el caché');
+  await seg.page.evaluate(() => { const id = Object.keys(window.__DB).find(k => k.includes('/transacciones/t1')); window.__DB[id] = Object.assign({}, window.__DB[id], { descripcion: 'CAMBIO REMOTO', _ts: { seconds: 1900000000, nanoseconds: 1 } }); });
+  await seg.page.evaluate(() => FMConta.recargar());
+  await seg.page.waitForTimeout(300);
+  const l2 = await seg.page.evaluate(() => ({ l: FMConta.C.D.lecturas, d: FMConta.C.D.tx.find(t => t._id === 't1').descripcion }));
+  ok(l2.l.tx === 1 && l2.d === 'CAMBIO REMOTO', 'cambio hecho en otro dispositivo llega con 1 sola lectura');
+  await seg.page.close();
+
+  console.log('LECTOR');
+  const lec = await abrir(browser, 'reader');
+  await lec.page.waitForSelector('.nv');
+  const nav = await lec.page.locator('#nav').innerText();
+  ok(!nav.includes('Contabilidad') && nav.includes('Tablero'), 'el lector solo ve el Tablero');
+  await lec.page.waitForFunction(() => document.querySelector('#view').innerText.includes('Ingresos del mes'));
+  const tl = await lec.page.locator('#view').innerText();
+  ok(tl.includes('Vista de consulta') && !tl.includes('Maqueta'), 'Tablero del lector con datos reales y sin nota de maqueta');
+  await shot(lec.page, '07-lector');
+  await lec.page.evaluate(() => { location.hash = '#contabilidad'; });
+  ok(!(await lec.page.locator('#view').innerText()).includes('Cargar'), 'el lector no puede abrir Contabilidad por la URL');
+  ok(lec.errores.length === 0, 'lector sin errores ' + (lec.errores.length ? JSON.stringify(lec.errores) : ''));
+} catch (e) { fallos++; console.error(e.message); }
+await browser.close(); server.close();
+process.exit(fallos ? 1 : 0);

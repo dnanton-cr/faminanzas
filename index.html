@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="js/conta/conta.css">
 <style>
 /* Concepto: panel de control de una pequeña empresa, vestido de hogar. Verde azulado profundo para confianza, amarillo mango como única nota cálida. */
 :root{
@@ -208,7 +209,7 @@ h1{font:700 clamp(26px,4vw,34px)/1.1 var(--display);letter-spacing:-.02em;text-w
         <button class="btn primary" data-a="advisor">Hablar con la asesora</button>
       </div>
     </header>
-    <p class="demo">Maqueta con datos de ejemplo de una familia ficticia. Lo que cambies aquí no se guarda y no se envía nada. El tipo de cambio de ejemplo es ₡510 por dólar.</p>
+    <p class="demo" id="demoNote">Maqueta con datos de ejemplo de una familia ficticia. Lo que cambies aquí no se guarda y no se envía nada. El tipo de cambio de ejemplo es ₡510 por dólar.</p>
     <div id="view"></div>
   </main>
 </div>
@@ -506,7 +507,10 @@ function vTareas(){
  var rules=RULES.map(function(r,i){return '<div class="rule"><div><b>'+r.n+'</b><p>'+r.d+'</p><p class="note">'+r.last+'</p></div><button class="sw" role="switch" aria-checked="'+r.on+'" aria-label="'+r.n+'" data-a="rule" data-i="'+i+'"></button></div>'}).join('');
  return '<section class="grid two" style="align-items:start"><div class="sec"><h2>Quién hace qué</h2><div class="grid">'+by+'</div></div><div class="sec"><h2>Reglas automáticas</h2><div class="card">'+rules+'</div><p class="note" style="margin-top:8px">Las reglas ahorran trabajo repetido. Las decisiones, como vender un activo o cambiar un presupuesto, siguen siendo de la familia y su asesora.</p></div></section>';
 }
-var VIEWFN={tablero:vTablero,objetivos:vObjetivos,contabilidad:vConta,inversiones:vInv,activos:vActivos,clientes:vClientes,proyectos:vProy,tareas:vTareas};
+/* Contabilidad real (js/conta/*): lee families/{fid}/… de Firestore. vConta queda como respaldo con datos de ejemplo. */
+function vContabilidad(){return window.FMConta?window.FMConta.view():vConta()}
+function vTableroReader(){return window.FMConta?window.FMConta.tableroLector():'<div class="card"><h2>Resultados de la familia</h2><p class="sub">No se pudo cargar el módulo de contabilidad.</p></div>'}
+var VIEWFN={tablero:vTablero,objetivos:vObjetivos,contabilidad:vContabilidad,inversiones:vInv,activos:vActivos,clientes:vClientes,proyectos:vProy,tareas:vTareas};
 
 /* ---------- Render y eventos ---------- */
 function render(){
@@ -551,6 +555,10 @@ function render(){
 
   $('#title').textContent = v.title;
 
+  /* La nota de "datos de ejemplo" no aplica donde se muestran datos reales de la familia. */
+  var demoNote = $('#demoNote');
+  if (demoNote) demoNote.hidden = (v.id === 'contabilidad') || (user.role === 'reader' && v.id === 'tablero');
+
   $('#nav').innerHTML = allowed.map(function (x) {
     return '<a class="nv" href="#' + x.id + '"' +
       (x.id === v.id ? ' aria-current="page"' : '') +
@@ -580,6 +588,8 @@ function render(){
 }
 
 window.faminanzasRender = render;
+window.faminanzasCurrency = function(){return S.cur};   /* moneda elegida: la usa la Contabilidad */
+window.faminanzasToast = function(m){toast(m)};
   
 var tt;function toast(m){var t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(function(){t.classList.remove('on')},3200)}
 function openModal(html){$('#sheet').innerHTML=html;$('#modal').hidden=false;var b=$('#sheet [data-a="close"]');if(b)b.focus()}
@@ -629,6 +639,20 @@ render();
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <!-- Contabilidad (js/conta): cada archivo depende solo de los anteriores. Va antes del acceso para oír "faminanzas-role-ready". -->
+  <script src="js/conta/parser-bac.js"></script>
+  <script src="js/conta/plan-core.js"></script>
+  <script src="js/conta/core.js"></script>
+  <script src="js/conta/charts.js"></script>
+  <script src="js/conta/repo.js"></script>
+  <script src="js/conta/ui-core.js"></script>
+  <script src="js/conta/ui-resumen.js"></script>
+  <script src="js/conta/ui-movimientos.js"></script>
+  <script src="js/conta/ui-cargar.js"></script>
+  <script src="js/conta/ui-ingresos.js"></script>
+  <script src="js/conta/ui-plan.js"></script>
+  <script src="js/conta/ui-proveedor.js"></script>
+  <script src="js/conta/ui-ajustes.js"></script>
   <script src="js/firebase-auth.js"></script>
   
 </body>

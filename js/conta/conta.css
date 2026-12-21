@@ -1,0 +1,14 @@
+/* conta.css — estilos propios de la Contabilidad. Usa solo las variables de color de Faminanzas (--brand, --surface, --ink, --line…). */
+.cx-tabs{flex-wrap:wrap;align-self:flex-start;max-width:100%}
+.cx-in{padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:13.5px;max-width:100%}
+.cx-num{width:84px;text-align:right;font-variant-numeric:tabular-nums}
+.cx-manual{border-color:var(--accent);background:var(--warn-soft)}
+.cx-drop{border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center;background:var(--surface-2)}
+.cx-drop:hover{border-color:var(--brand)}
+.fld textarea{resize:vertical;min-height:72px;font-family:inherit}
+.chip[data-c]{border:1px solid var(--line);font-family:inherit}
+.chip[data-c]:hover{border-color:var(--brand);color:var(--brand)}
+.chart{max-width:100%}
+.grid.two>.card,.grid.two>section.card{align-self:stretch}
+.scroll .tbl th,.scroll .tbl td{white-space:nowrap}
+.scroll{overflow-x:auto}
