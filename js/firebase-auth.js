@@ -104,6 +104,7 @@
         email: user.email,
         familyId,
         role,
+        storedRole: String(member.role || "").trim().toLowerCase(),
         active: true,
         isDemo: false
       };

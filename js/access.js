@@ -1,6 +1,6 @@
 // Reglas de acceso compartidas por la maqueta y los módulos de datos reales.
 // Los roles guardados en Firestore son reader, editor y admin. También se aceptan
-// los nombres en español para no romper membresías migradas anteriormente.
+// alias heredados en español e inglés para no romper membresías migradas.
 (function (root, factory) {
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -25,6 +25,12 @@
     return isDemo(user) ? "demo" : normalizeRole(user && user.role);
   }
 
+  // Conserva el rol tal como está en Firestore. canWrite debe coincidir con
+  // las reglas compatibles, que solo aceptan el valor exacto "admin".
+  function storedRole(user) {
+    return String(user && (user.storedRole || user.role) || "").trim().toLowerCase();
+  }
+
   function activeMember(user) {
     return !!user && !isDemo(user) && user.active !== false && ROLES.indexOf(role(user)) !== -1;
   }
@@ -34,7 +40,7 @@
   }
 
   function canWrite(user) {
-    return activeMember(user) && (role(user) === "editor" || role(user) === "admin");
+    return activeMember(user) && storedRole(user) === "admin";
   }
 
   function canAdmin(user) {
@@ -50,5 +56,5 @@
     return "Sin rol";
   }
 
-  return { ROLES, normalizeRole, isDemo, role, canRead, canWrite, canAdmin, roleLabel };
+  return { ROLES, normalizeRole, isDemo, role, storedRole, canRead, canWrite, canAdmin, roleLabel };
 });

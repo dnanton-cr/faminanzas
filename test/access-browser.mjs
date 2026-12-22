@@ -106,16 +106,16 @@ try {
   await page.waitForFunction(() => document.querySelector('#nav').innerText.includes('Reuniones'));
   const nav = await page.locator('#nav').innerText();
   assert(nav.includes('Contabilidad') && !nav.includes('Para inversionistas'));
-  assert(await page.evaluate(() => FMConta.puedeEscribir() && !FMConta.puedeAdministrar()));
+  assert(await page.evaluate(() => !FMConta.puedeEscribir() && !FMConta.puedeAdministrar()));
   await page.click('a[href="#contabilidad"]');
   await page.waitForSelector('.cx-tabs');
   const tabs = await page.locator('.cx-tabs').innerText();
-  assert(tabs.includes('Cargar') && tabs.includes('Ingresos y ahorros') && !tabs.includes('Ajustes'));
+  assert(!tabs.includes('Cargar') && !tabs.includes('Ingresos y ahorros') && !tabs.includes('Ajustes'), 'editor no ve pestañas de escritura');
   await page.click('[data-c="tab"][data-v="movimientos"]');
   await page.waitForFunction(() => document.querySelector('#view').innerText.includes('DATOS REALES SECRETO'));
   await page.click('a[href="#reuniones"]');
   await page.waitForSelector('.mt-card');
-  assert(await page.locator('[data-mt-act="new"]').count() > 0, 'editor puede crear minutas');
+  assert.equal(await page.locator('[data-mt-act="new"]').count(), 0, 'editor no puede crear minutas');
   await page.click('#demo-mode');
   await page.waitForFunction(() => window.faminanzasUser?.isDemo === true && FMConta.C.user === null);
   assert(await page.locator('#member-mode').isVisible(), 'se puede volver a la membresía');
@@ -129,8 +129,26 @@ try {
   await page.waitForFunction(() => document.querySelector('#view').innerText.includes('Patrimonio neto'));
   assert((await page.locator('#view').innerText()).includes('Patrimonio neto'));
   assert.equal(errors.length, 0, 'editor: ' + errors.join('; '));
-  console.log('✓ editor usa datos reales, edita sin administrar y la maqueta aísla la sesión');
+  console.log('✓ editor consulta datos reales en solo lectura y la maqueta aísla la sesión');
   await ctx.close();
+
+  {
+    const { page, ctx, errors } = await open(browser, 'administrador');
+    await page.waitForFunction(() => window.faminanzasUser?.role === 'admin' && FaminanzasProjects.status() === 'real' && FMConta.C.estado === 'listo');
+    assert.equal(await page.evaluate(() => window.faminanzasUser.storedRole), 'administrador');
+    assert(await page.evaluate(() => !FMConta.puedeEscribir() && !FMConta.puedeAdministrar()), 'el alias no hereda escritura operativa');
+    assert(await page.evaluate(() => FaminanzasProjects.canEdit('objetivos')), 'el alias sí puede editar las colecciones nuevas');
+    await page.click('a[href="#contabilidad"]');
+    await page.waitForSelector('.cx-tabs');
+    const tabs = await page.locator('.cx-tabs').innerText();
+    assert(!tabs.includes('Cargar') && !tabs.includes('Ajustes'), 'el alias no ve controles operativos de admin');
+    await page.click('a[href="#objetivos"]');
+    await page.waitForFunction(() => document.querySelector('#view').innerText.includes('OBJETIVO_REAL_SECRETO'));
+    assert.equal(await page.locator('[data-project-action="manage"][data-section="objetivos"]').count(), 1);
+    assert.equal(errors.length, 0, 'alias administrador: ' + errors.join('; '));
+    console.log('✓ alias de administrador respeta los permisos del backend compatible');
+    await ctx.close();
+  }
 
   {
     const { page, ctx, errors } = await open(browser, 'admin');

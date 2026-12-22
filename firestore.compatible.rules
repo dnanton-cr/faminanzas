@@ -1,0 +1,205 @@
+rules_version = '2';
+
+// Reglas legadas (usuarios/{correo} + colecciones planas): se mantienen mientras
+// Finanzas_NZ siga en uso. Reglas nuevas: families/{fid}/... por uid de miembro.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- AUTH HELPER (compartido) ----------
+    function autenticado() {
+      return request.auth != null
+          && 'email' in request.auth.token
+          && request.auth.token.email is string
+          && request.auth.token.email_verified == true;
+    }
+
+    function esDocBasicoValido(data) {
+      return data is map && data.keys().size() <= 50;
+    }
+
+    // ---------- LEGADO (Finanzas_NZ) ----------
+    function correo() {
+      return request.auth.token.email.lower();
+    }
+    function rutaPerfil() {
+      return /databases/$(database)/documents/usuarios/$(correo());
+    }
+    function perfilExisteCheck() {
+      return exists(rutaPerfil());
+    }
+    function esAdminLegadoCheck() {
+      let p = get(rutaPerfil());
+      return p != null && p.data.get('rol', '') == 'admin';
+    }
+    function perfilExiste() {
+      return autenticado() && perfilExisteCheck();
+    }
+    function esAdmin() {
+      return autenticado() && esAdminLegadoCheck();
+    }
+    function esColeccionLegada(col) {
+      return col in ['transacciones', 'ingresos', 'estados', 'presupuesto', 'config'];
+    }
+
+    match /usuarios/{id} {
+      allow read: if autenticado() && (correo() == id || esAdminLegadoCheck());
+      allow create, update: if esAdmin() && esDocBasicoValido(request.resource.data);
+      allow delete: if esAdmin();
+    }
+
+    match /{col}/{id} {
+      allow read: if esColeccionLegada(col) && perfilExiste();
+      allow create, update: if esColeccionLegada(col)
+                            && esAdmin()
+                            && esDocBasicoValido(request.resource.data);
+      allow delete: if esColeccionLegada(col) && esAdmin();
+    }
+
+    // ---------- FAMINANZAS (por familia) ----------
+    function miembroRef(fid) {
+      return /databases/$(database)/documents/families/$(fid)/members/$(request.auth.uid);
+    }
+    function esMiembroActivoCheck(fid) {
+      let m = get(miembroRef(fid));
+      return m != null && m.data.get('active', false) == true;
+    }
+    function esAdminFamiliaCheck(fid) {
+      let m = get(miembroRef(fid));
+      return m != null
+          && m.data.get('active', false) == true
+          && m.data.get('role', '') == 'admin';
+    }
+    function esMiembroActivo(fid) {
+      return autenticado() && esMiembroActivoCheck(fid);
+    }
+    function esAdminFamilia(fid) {
+      return autenticado() && esAdminFamiliaCheck(fid);
+    }
+
+    // Helpers exclusivos para las colecciones nuevas. No modifican las funciones
+    // usadas por las reglas legadas, contabilidad o reuniones actuales.
+    function esMiembroProyectoActivoCheck(fid) {
+      let m = get(miembroRef(fid));
+      return m != null
+          && m.data.get('active', false) == true
+          && (m.data.get('role', '') in ['reader', 'lector', 'read', 'editor', 'edit', 'admin', 'administrador', 'administrator']);
+    }
+    function esMiembroProyectoActivo(fid) {
+      return autenticado() && esMiembroProyectoActivoCheck(fid);
+    }
+    function esAdminProyectoCheck(fid) {
+      let m = get(miembroRef(fid));
+      return m != null
+          && m.data.get('active', false) == true
+          && (m.data.get('role', '') in ['admin', 'administrador', 'administrator']);
+    }
+    function esAdminProyecto(fid) {
+      return autenticado() && esAdminProyectoCheck(fid);
+    }
+    function esColeccionProyecto(col) {
+      return col in ['objetivos', 'inversiones', 'activos', 'pasivos', 'clientes', 'proyectos', 'tareas', 'reglas'];
+    }
+
+    function esColeccionConta(col) {
+      return col in ['transacciones', 'ingresos', 'estados', 'presupuesto', 'config'];
+    }
+
+    // Validación ligera compatible con esquemas heredados y claves dinámicas
+    function cadenaOpcionalValida(data, campo, maxLen) {
+      return !(campo in data)
+          || data[campo] == null
+          || (data[campo] is string && data[campo].size() <= maxLen);
+    }
+    function numeroOpcionalValido(data, campo) {
+      return !(campo in data) || data[campo] == null || data[campo] is number;
+    }
+    function listaOpcionalValida(data, campo, maxLen) {
+      return !(campo in data) || (data[campo] is list && data[campo].size() <= maxLen);
+    }
+    function esDocContaValido(data) {
+      return esDocBasicoValido(data)
+          && (!('borrado' in data) || data.borrado is bool)
+          && cadenaOpcionalValida(data, 'fecha', 32)
+          && cadenaOpcionalValida(data, 'mes', 10)
+          && cadenaOpcionalValida(data, 'persona', 60)
+          && cadenaOpcionalValida(data, 'descripcion', 300)
+          && cadenaOpcionalValida(data, 'categoria', 80)
+          && cadenaOpcionalValida(data, 'proyecto', 120)
+          && cadenaOpcionalValida(data, 'moneda', 10)
+          && cadenaOpcionalValida(data, 'nombre', 200)
+          && cadenaOpcionalValida(data, 'desde', 20)
+          && numeroOpcionalValido(data, 'monto')
+          && numeroOpcionalValido(data, 'monto_usd')
+          && listaOpcionalValida(data, 'meses', 120)
+          && listaOpcionalValida(data, 'items', 200);
+    }
+    function tsValidoEnCreate(data) {
+      return !('_ts' in data) || data._ts == request.time;
+    }
+    function tsValidoEnUpdate(data) {
+      return !('_ts' in data)
+          || data._ts == request.time
+          || (('_ts' in resource.data) && data._ts == resource.data._ts);
+    }
+
+    // Cada quien lee únicamente su propio perfil de miembro; nadie escribe desde el cliente.
+    match /families/{familyId}/members/{userId} {
+      allow read: if autenticado() && request.auth.uid == userId;
+      allow write: if false;
+    }
+
+    // Contabilidad: lee todo miembro activo; escribe solo el admin activo de esa familia.
+    match /families/{familyId}/{col}/{id} {
+      allow read: if esColeccionConta(col) && esMiembroActivo(familyId);
+      allow create: if esColeccionConta(col)
+                    && esAdminFamilia(familyId)
+                    && esDocContaValido(request.resource.data)
+                    && tsValidoEnCreate(request.resource.data);
+      allow update: if esColeccionConta(col)
+                    && esAdminFamilia(familyId)
+                    && esDocContaValido(request.resource.data)
+                    && tsValidoEnUpdate(request.resource.data);
+      allow delete: if esColeccionConta(col) && esAdminFamilia(familyId);
+
+      // ---------- SOLO ADICIÓN: colecciones nuevas de proyectos ----------
+      // Estas condiciones no alteran las rutas existentes. Las colecciones
+      // anteriores quedaban cerradas por el catch-all; aquí se habilitan.
+      allow read: if esColeccionProyecto(col) && esMiembroProyectoActivo(familyId);
+      allow create, update: if esColeccionProyecto(col) && esAdminProyecto(familyId)
+                            && esDocBasicoValido(request.resource.data);
+      allow delete: if esColeccionProyecto(col) && esAdminProyecto(familyId);
+    }
+
+    // Reuniones (minutas): las lee el admin activo y, si la familia lo permite
+    // (families/{fid}/config/visibilidad.reuniones_lector == true), también el lector activo.
+    // Crea, edita y borra solo el admin activo, y se valida la forma del documento.
+    function puedeLeerReuniones(fid) {
+      let m = get(miembroRef(fid));
+      let v = /databases/$(database)/documents/families/$(fid)/config/visibilidad;
+      return autenticado()
+          && m != null
+          && m.data.get('active', false) == true
+          && (m.data.get('role', '') == 'admin'
+              || (exists(v) && get(v).data.get('reuniones_lector', false) == true));
+    }
+    function reunionValida(d) {
+      return esDocBasicoValido(d)
+          && d.title is string && d.title.size() <= 200
+          && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && d.body is string && d.body.size() <= 60000
+          && d.projectIds is list && d.projectIds.size() <= 30
+          && d.participants is list && d.participants.size() <= 30;
+    }
+    match /families/{familyId}/meetings/{id} {
+      allow read: if puedeLeerReuniones(familyId);
+      allow create, update: if esAdminFamilia(familyId) && reunionValida(request.resource.data);
+      allow delete: if esAdminFamilia(familyId);
+    }
+
+    // Cualquier otra ruta: cerrada por defecto.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

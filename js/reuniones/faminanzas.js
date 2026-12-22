@@ -9,6 +9,7 @@ const Access = root.FaminanzasAccess;
 let user = null, db = null, store = null, api = null, el = null;
 let lastAccessKey = null;
 let accessGeneration = 0;
+let mountedGeneration = -1, mountedCanWrite = null;
 let extra = { projects: [], people: [] };
 let vis = { reuniones_lector: false };   // ¿los lectores de la familia ven las reuniones? (config/visibilidad)
 function cfg(n) { return db.collection("families").doc(user.familyId).collection("config").doc(n); }
@@ -69,7 +70,7 @@ function ctx() {
     },
     people: () => extra.people,
     me: () => { const u = root.firebase.auth().currentUser; return (u && (u.displayName || u.email)) || (user && user.email) || ""; },
-    canWrite: () => Access ? Access.canWrite(user) : !!user && (user.role === "editor" || user.role === "admin"),
+    canWrite: () => Access ? Access.canWrite(user) : !!user && user.role === "admin",
     toast: (m) => { if (typeof root.faminanzasToast === "function") root.faminanzasToast(m); }
   };
 }
@@ -77,13 +78,15 @@ function ctx() {
 function parar() {
   if (api) { try { api.destroy(); } catch (e) { console.error(e); } api = null; }
   el = null;
+  mountedGeneration = -1;
+  mountedCanWrite = null;
 }
 
 const FMReuniones = {
   /** ¿Los lectores ven las reuniones en esta familia? */
   lectorVe() { return vis.reuniones_lector === true; },
   view() {
-    const admin = Access ? Access.canAdmin(user) : !!user && user.role === "admin";
+    const admin = Access ? Access.canWrite(user) : !!user && user.role === "admin";
     const sw = admin
       ? '<label class="note" style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" id="mt-vis"' + (vis.reuniones_lector ? " checked" : "") +
         '> Los lectores de la familia pueden ver las reuniones (solo lectura)</label>'
@@ -91,10 +94,19 @@ const FMReuniones = {
     return sw + '<div id="mt-root"></div>';
   },
   /** ¿Ya hay una pantalla de reuniones viva en la página? (evita reconstruirla y perder lo que se escribe) */
-  alive() { return !!(api && el && el.isConnected); },
+  alive() {
+    return !!(api && el && el.isConnected)
+      && mountedGeneration === accessGeneration
+      && mountedCanWrite === ctx().canWrite();
+  },
   async mount() {
     const host = document.getElementById("mt-root");
     if (!host || !user || !db) return;
+    // Las reglas compatibles permiten leer Reuniones a admin o cuando la familia
+    // habilitó la visibilidad para lectores; no iniciamos una escucha si se deniega.
+    const canRead = Access ? (Access.canWrite(user) || vis.reuniones_lector)
+      : !!user && (((user.storedRole || user.role) === "admin") || vis.reuniones_lector);
+    if (!canRead || (Access && !Access.canRead(user))) { parar(); return; }
     const expectedGeneration = accessGeneration;
     parar();
     if (!store) {
@@ -111,6 +123,8 @@ const FMReuniones = {
     if (!h2 || expectedGeneration !== accessGeneration) return; // se cambió de vista o sesión
     el = h2;
     api = mountMeetings(el, ctx());
+    mountedGeneration = accessGeneration;
+    mountedCanWrite = ctx().canWrite();
   },
   unmount() { parar(); },
   stop() { parar(); if (store) { store.stop(); store = null; } extra = { projects: [], people: [] }; vis = { reuniones_lector: false }; }
@@ -118,7 +132,7 @@ const FMReuniones = {
 root.FMReuniones = FMReuniones;
 
 function aplicarAcceso(u) {
-  const key = u ? [u.uid, u.familyId, u.role, !!u.isDemo, u.active !== false].join("|") : "demo";
+  const key = u ? [u.uid, u.familyId, u.storedRole || u.role, !!u.isDemo, u.active !== false].join("|") : "demo";
   if (key === lastAccessKey) return;
   const expectedGeneration = ++accessGeneration;
   lastAccessKey = key;
@@ -140,7 +154,7 @@ function aplicarAcceso(u) {
 document.addEventListener("faminanzas-access-changed", (e) => aplicarAcceso(e.detail));
 document.addEventListener("faminanzas-role-ready", (e) => aplicarAcceso(e.detail));
 document.addEventListener("change", async (e) => {
-  if (!e.target || e.target.id !== "mt-vis" || !user || (Access ? !Access.canAdmin(user) : user.role !== "admin")) return;
+  if (!e.target || e.target.id !== "mt-vis" || !user || (Access ? !Access.canWrite(user) : (user.storedRole || user.role) !== "admin")) return;
   const on = e.target.checked;
   try {
     await cfg("visibilidad").set({ reuniones_lector: on }, { merge: true });

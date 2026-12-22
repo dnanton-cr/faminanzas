@@ -43,12 +43,14 @@
   };
   M.actions['mov-mas'] = () => { M.C.filtros.limite += 150; M.redraw(); };
   M.changes['mov-cat'] = async t => {
+    if (!M.puedeEscribir()) return;
     const C = M.C, tx = C.D.tx.find(x => x._id === t.dataset.id); if (!tx) return;
     const antes = tx.categoria;
     try { await C.repo.editarTx(tx._id, { categoria: t.value }); tx.categoria = t.value; await M.persistir(); M.toast('Categoría actualizada. La app la recordará.'); }
     catch (e) { t.value = antes; M.toast('No se pudo guardar: ' + e.message); }
   };
   M.actions['mov-borrar'] = async b => {
+    if (!M.puedeEscribir()) return;
     const C = M.C, tx = C.D.tx.find(x => x._id === b.dataset.id); if (!tx || !confirm('¿Borrar este gasto manual?')) return;
     try { await C.repo.borrarTx(tx._id); C.D.tx = C.D.tx.filter(x => x._id !== tx._id); await M.persistir(); M.redraw(); M.toast('Gasto borrado.'); }
     catch (e) { M.toast('No se pudo borrar: ' + e.message); }

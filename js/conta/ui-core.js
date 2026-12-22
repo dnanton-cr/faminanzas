@@ -15,8 +15,8 @@
   // ── Utilidades que comparten las pestañas ──
   FMConta.cur = () => (root.faminanzasCurrency ? root.faminanzasCurrency() : 'CRC');
   FMConta.F = () => Core.formateador(FMConta.cur(), C.D ? C.D.ajustes.tasa_usd_crc : Core.DEFAULT_AJUSTES.tasa_usd_crc);
-  FMConta.puedeEscribir = () => Access ? Access.canWrite(C.user) : !!(C.user && (C.user.role === 'editor' || C.user.role === 'admin'));
-  FMConta.puedeAdministrar = () => Access ? Access.canAdmin(C.user) : !!(C.user && C.user.role === 'admin');
+  FMConta.puedeEscribir = () => Access ? Access.canWrite(C.user) : !!(C.user && (C.user.storedRole || C.user.role) === 'admin');
+  FMConta.puedeAdministrar = () => Access ? Access.canWrite(C.user) : !!(C.user && (C.user.storedRole || C.user.role) === 'admin');
   FMConta.toast = m => { if (root.faminanzasToast) root.faminanzasToast(m); };
   FMConta.redraw = () => { if (root.faminanzasRender) root.faminanzasRender(); };
   FMConta.$ = (s, ctx) => (ctx || document).querySelector(s);
@@ -37,7 +37,7 @@
     return '<label class="fld" style="max-width:190px">Mes<select data-cc="mes">' + (ms.length ? ms : [m]).map(x => '<option value="' + x + '"' + (x === m ? ' selected' : '') + '>' + Core.nombreMes(x) + '</option>').join('') + '</select></label>';
   };
   FMConta.vacio = () => '<div class="card"><h2>Todavía no hay movimientos</h2><p class="sub">' +
-    (FMConta.puedeEscribir() ? 'Carga un estado de cuenta en PDF, un archivo CSV o registra un gasto en la pestaña <b>Cargar</b>.' : 'Un editor o administrador de la familia debe cargar los primeros datos.') + '</p>' +
+    (FMConta.puedeEscribir() ? 'Carga un estado de cuenta en PDF, un archivo CSV o registra un gasto en la pestaña <b>Cargar</b>.' : 'Un administrador de la familia debe cargar los primeros datos.') + '</p>' +
     (FMConta.puedeEscribir() ? '<div class="stack" style="margin-top:12px"><button class="btn primary" data-c="tab" data-v="cargar">Ir a Cargar</button></div>' : '') + '</div>';
   FMConta.registrar = t => { FMConta.tabs.push(t); };
   // Tras escribir: guarda el caché local y vuelve a dibujar.
@@ -81,7 +81,10 @@
       return;
     }
     if (C.repo && C.user && C.user.uid === user.uid && C.user.familyId === user.familyId) {
+      const previousAccess = [C.user.storedRole || C.user.role, !!C.user.isDemo, C.user.active !== false].join('|');
+      const nextAccess = [user.storedRole || user.role, !!user.isDemo, user.active !== false].join('|');
       C.user = user;
+      if (previousAccess !== nextAccess) { C.rev = null; C.csv = null; C.planUI = null; }
       return;
     }
     FMConta.reset(false);
@@ -109,7 +112,7 @@
     const tab = tabs.find(t => t.id === C.tab);
     const nav = '<div class="seg cx-tabs" role="tablist" aria-label="Secciones de la contabilidad">' +
       tabs.map(t => '<button role="tab" data-c="tab" data-v="' + t.id + '" aria-pressed="' + (t.id === C.tab) + '">' + t.label + '</button>').join('') + '</div>';
-    const modo = FMConta.puedeEscribir() ? '' : '<p class="note">Modo consulta: solo un editor o administrador puede cargar o cambiar datos.</p>';
+    const modo = FMConta.puedeEscribir() ? '' : '<p class="note">Modo consulta: solo un administrador puede cargar o cambiar datos.</p>';
     let cuerpo;
     try { cuerpo = tab.render(C); } catch (e) { console.error(e); cuerpo = '<div class="card"><h2>Error al dibujar esta sección</h2><p class="neg">' + esc(e.message) + '</p></div>'; }
     return nav + modo + cuerpo;

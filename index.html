@@ -375,7 +375,13 @@ var viewsForRole = function () {
   /* Sin sesión, o con una sesión que no tiene membresía activa, se muestra la maqueta. */
   if (!user || user.isDemo || Access.normalizeRole(user.role) === 'demo') return VIEWS;
   var role = Access.normalizeRole(user.role);
-  if (role === 'admin' || role === 'editor') return VIEWS;
+  if (role === 'admin' || role === 'editor') {
+    return VIEWS.filter(function (view) {
+      if (view.id !== 'reuniones') return true;
+      // El backend compatible permite admin siempre o lectura con visibilidad activa.
+      return Access.canWrite(user) || (window.FMReuniones && window.FMReuniones.lectorVe());
+    });
+  }
   if (role === 'reader') {
     return VIEWS.filter(function (view) {
       /* Los lectores consultan las vistas de la familia, pero nunca editan.

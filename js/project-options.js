@@ -153,7 +153,7 @@
 
   function accessKey(user) {
     if (!user) return "demo";
-    return [user.uid || "", user.familyId || "", user.role || "", !!user.isDemo, user.active !== false].join("|");
+    return [user.uid || "", user.familyId || "", user.storedRole || user.role || "", !!user.isDemo, user.active !== false].join("|");
   }
 
   function currentSessionKey() {
