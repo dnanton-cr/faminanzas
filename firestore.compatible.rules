@@ -98,7 +98,7 @@ service cloud.firestore {
       return autenticado() && esAdminProyectoCheck(fid);
     }
     function esColeccionProyecto(col) {
-      return col in ['objetivos', 'inversiones', 'activos', 'pasivos', 'clientes', 'proyectos', 'tareas', 'reglas'];
+      return col in ['objetivos', 'inversiones', 'activos', 'pasivos', 'clientes', 'proyectos', 'personas', 'tareas', 'reglas'];
     }
 
     function esColeccionConta(col) {

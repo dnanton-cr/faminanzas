@@ -16,7 +16,8 @@
     clientes: { collection: "clientes", key: "CRM", label: "clientes" },
     proyectos: { collection: "proyectos", key: "PROJ", label: "proyectos" },
     tareas: { collection: "tareas", key: "TASKS", label: "tareas" },
-    reglas: { collection: "reglas", key: "RULES", label: "reglas automáticas" }
+    reglas: { collection: "reglas", key: "RULES", label: "reglas automáticas" },
+    personas: { collection: "personas", key: "PEOPLE", label: "personas" }
   };
 
   const CURRENCIES = [["CRC", "₡ Colones"], ["USD", "US$ Dólares"]];
@@ -186,6 +187,115 @@
     return Object.prototype.hasOwnProperty.call(SECTIONS, section);
   }
 
+  // Las personas y los proyectos se guardan por id. Los códigos y nombres
+  // heredados siguen apareciendo como opciones para no perder referencias.
+  function personKey(person) {
+    const value = firstValue(person, ["code", "id", "n", "name", "nombre", "title"], "");
+    return String(value == null ? "" : value);
+  }
+
+  function personName(person) {
+    return nameOf(person) || personKey(person);
+  }
+
+  function personRole(person) {
+    return textField(person, ["r", "rol", "role", "relacion", "relationship"]);
+  }
+
+  function projectIdOf(item) {
+    return textField(item, ["projectId", "proj", "project", "proyecto"]);
+  }
+
+  function projectOptions() {
+    return items("proyectos").map(project => ({
+      value: String(project.id),
+      label: nameOf(project) || String(project.id)
+    }));
+  }
+
+  function personFieldOptions(field, item) {
+    const raw = fieldValue(field, item);
+    const current = field.type === "people"
+      ? (Array.isArray(raw) ? raw : String(raw || "").split(","))
+      : [raw];
+    const seen = new Set();
+    const options = [];
+    items("personas").forEach(person => {
+      const value = personKey(person);
+      const role = personRole(person);
+      if (!value || seen.has(value)) return;
+      seen.add(value);
+      options.push({ value, label: personName(person) + (role ? " · " + role : "") });
+    });
+    current.forEach(value => {
+      const key = String(value == null ? "" : value).trim();
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        options.push({ value: key, label: key });
+      }
+    });
+    return options;
+  }
+
+  function projectFieldOptions(field, item) {
+    let current = String(fieldValue(field, item) || "");
+    const options = projectOptions();
+    const match = options.find(option => option.label === current);
+    if (match) current = match.value;
+    if (current && !options.some(option => option.value === current)) {
+      options.push({ value: current, label: current });
+    }
+    return { current, options };
+  }
+
+  function goalKindOf(item) {
+    const valid = ["savings", "income", "expense"];
+    for (const key of ["kind", "tipo", "type"]) {
+      const kind = textField(item, [key]);
+      if (valid.indexOf(kind) >= 0) return kind;
+    }
+    return "savings";
+  }
+
+  function goalExpenseOf(item) {
+    const target = numberOf(firstValue(item, ["target", "meta", "monto", "amount", "pending"], 0));
+    const paid = numberOf(firstValue(item, ["cur", "actual", "pagado", "paid"], 0));
+    return Math.max(0, target - paid);
+  }
+
+  function goalIncomeOf(item) {
+    const pace = firstValue(item, ["pace"], null);
+    const monthlyPace = numberOf(pace);
+    if (monthlyPace !== 0) return monthlyPace;
+    return numberOf(firstValue(item, ["cur", "actual", "montoMensual", "monthlyIncome"], 0));
+  }
+
+  // Los campos financieros son opcionales. Los objetivos vinculados de gasto e
+  // ingreso se suman a los campos base del proyecto, sin duplicar sus importes.
+  function projectFinancials(project, goals) {
+    const linked = Array.isArray(goals) ? goals : [];
+    const investment = numberOf(firstValue(project, ["inv", "inversion", "investment", "invest"], 0));
+    const income = numberOf(firstValue(project, ["ing", "ingresos", "income", "incomeAccumulated"], 0));
+    const current = numberOf(firstValue(project, ["v1", "valorActual", "currentValue", "value"], 0));
+    const pendingBase = numberOf(firstValue(project, ["pending", "gastosPendientes", "pendingExpenses"], 0));
+    const monthlyBase = numberOf(firstValue(project, ["monthlyIncome", "ingresoMensual", "incomeMonthly"], 0));
+    const pendingGoals = linked.filter(goal => goalKindOf(goal) === "expense").reduce((total, goal) => total + goalExpenseOf(goal), 0);
+    const incomeFromGoals = linked.filter(goal => goalKindOf(goal) === "income").reduce((total, goal) => total + goalIncomeOf(goal), 0);
+    const pending = pendingBase + pendingGoals;
+    const monthlyIncome = monthlyBase + incomeFromGoals;
+    const months = Math.max(0, numberOf(firstValue(project, ["incomeMonths", "mesesIngreso", "incomeProjectionMonths"], 12)));
+    const savingsTarget = numberOf(firstValue(project, ["saveTarget", "ahorroEsperado", "expectedSavings"], 0));
+    const result = income + current - investment - pending;
+    const expectedSavings = savingsTarget > 0 ? savingsTarget : result;
+    const projectedIncome = monthlyIncome * months;
+    return {
+      investment, income, current, pendingBase, pendingGoals, pending,
+      monthlyBase, incomeFromGoals, monthlyIncome, months, savingsTarget,
+      result, expectedSavings, projectedIncome,
+      totalExpected: expectedSavings + projectedIncome
+    };
+  }
+
   // Los formularios editan un documento por elemento. Los campos que no aparecen
   // aquí se conservan al guardar para no romper membresías o datos heredados.
   const SCHEMAS = {
@@ -193,7 +303,9 @@
       { key: "n", label: "Nombre", type: "text", required: true },
       { key: "h", label: "Plazo", type: "select", options: [["s", "Corto plazo"], ["l", "Largo plazo"]], default: "s" },
       { key: "dyn", label: "Cálculo automático", type: "select", options: [["", "Manual"], ["nw", "Patrimonio neto"], ["passive", "Ingreso pasivo"]], default: "" },
-      { key: "who", label: "Personas (códigos separados por coma)", type: "text", array: true, default: [] },
+      { key: "kind", aliases: ["tipo", "type"], label: "Tipo de objetivo", type: "select", options: [["savings", "Ahorro"], ["income", "Ingreso mensual"], ["expense", "Gasto por realizar"]], default: "savings" },
+      { key: "who", label: "Personas responsables", type: "people", default: [] },
+      { key: "projectId", aliases: ["proj", "project", "proyecto"], label: "Proyecto vinculado", type: "project" },
       { key: "cur", label: "Valor actual o ingreso pasivo (CRC)", type: "number", default: 0 },
       { key: "target", label: "Meta (CRC)", type: "number", required: true, default: 0 },
       { key: "due", label: "Fecha o año", type: "text", default: "" },
@@ -240,7 +352,7 @@
       { key: "etapa", label: "Etapa", type: "text" },
       { key: "next", label: "Próximo paso", type: "text" },
       { key: "date", label: "Fecha", type: "text" },
-      { key: "who", label: "Responsable", type: "text" }
+      { key: "who", label: "Responsable", type: "person" }
     ],
     proyectos: [
       { key: "n", label: "Proyecto", type: "text", required: true },
@@ -250,14 +362,27 @@
       { key: "v0", label: "Valor original (CRC)", type: "number", default: 0 },
       { key: "v1", label: "Valor actual (CRC)", type: "number", default: 0 },
       { key: "st", label: "Estado", type: "text" },
-      { key: "team", label: "Equipo (códigos separados por coma)", type: "text", array: true, default: [] },
+      { key: "owner", label: "Responsable", type: "person" },
+      { key: "team", label: "Integrantes", type: "people", default: [] },
+      { key: "pending", aliases: ["gastosPendientes", "pendingExpenses"], label: "Otros gastos por realizar (CRC)", type: "number", default: 0 },
+      { key: "saveTarget", aliases: ["ahorroEsperado", "expectedSavings"], label: "Ahorro esperado (CRC, opcional)", type: "number", default: 0 },
+      { key: "monthlyIncome", aliases: ["ingresoMensual", "incomeMonthly"], label: "Ingreso mensual base (CRC)", type: "number", default: 0 },
+      { key: "incomeMonths", aliases: ["mesesIngreso", "incomeProjectionMonths"], label: "Meses de proyección del ingreso", type: "number", default: 12 },
       { key: "next", label: "Siguiente paso", type: "text" }
     ],
     tareas: [
       { key: "t", label: "Tarea", type: "text", required: true },
-      { key: "who", label: "Responsable", type: "text" },
+      { key: "who", label: "Responsable", type: "person" },
+      { key: "projectId", aliases: ["proj", "project", "proyecto"], label: "Proyecto", type: "project" },
       { key: "due", label: "Vence", type: "text" },
+      { key: "reminder", aliases: ["recordatorio"], label: "Recordatorio", type: "text" },
       { key: "done", label: "Completada", type: "checkbox", default: false }
+    ],
+    personas: [
+      { key: "n", aliases: ["name", "nombre", "title"], label: "Nombre", type: "text", required: true },
+      { key: "r", aliases: ["rol", "role", "relacion", "relationship"], label: "Rol o relación", type: "text" },
+      { key: "contact", aliases: ["contacto", "phone", "telefono"], label: "Contacto (opcional)", type: "text" },
+      { key: "notes", aliases: ["comentario", "comment", "notas"], label: "Comentario", type: "textarea" }
     ],
     reglas: [
       { key: "n", label: "Regla", type: "text", required: true },
@@ -427,6 +552,7 @@
       if (Object.prototype.hasOwnProperty.call(field, "default")) item[field.key] = clone(field.default);
       else if (field.type === "checkbox") item[field.key] = false;
       else if (field.type === "number") item[field.key] = 0;
+      else if (field.type === "people") item[field.key] = [];
       else item[field.key] = "";
     });
     if (section === "activos" && !owns(item, "logs")) item.logs = [];
@@ -455,9 +581,11 @@
   function closeModal() {
     const modal = root.document && root.document.getElementById("modal");
     if (modal) modal.hidden = true;
+    root.__faminanzasFormDraft = null;
   }
 
   function invalidateModal() {
+    root.__faminanzasFormDraft = null;
     if (!root.document) return;
     const modal = root.document.getElementById("modal");
     const sheet = root.document.getElementById("sheet");
@@ -491,12 +619,12 @@
       return;
     }
     const rows = items(section).map(item =>
-      '<div class="row"><span>' + esc(itemLabel(item)) + '</span><span class="stack">' +
+      '<div class="row"><span>' + esc(itemLabel(item)) + (personRole(item) ? ' · ' + esc(personRole(item)) : '') + '</span><span class="stack">' +
       '<button type="button" class="btn sm" data-project-action="edit" data-section="' + esc(section) + '" data-id="' + esc(item.id) + '">Editar</button>' +
-      '<button type="button" class="btn sm" data-project-action="delete" data-section="' + esc(section) + '" data-id="' + esc(item.id) + '">Eliminar</button></span></div>'
+      (section === "personas" ? '' : '<button type="button" class="btn sm" data-project-action="delete" data-section="' + esc(section) + '" data-id="' + esc(item.id) + '">Eliminar</button>') + '</span></div>'
     ).join("");
     showModal(closeButton() + '<h2 id="mt">Editar ' + esc(SECTIONS[section].label) + '</h2>' +
-      '<p class="note">Los cambios de una sesión real se guardan en Firestore. En la maqueta solo cambian localmente.</p>' +
+      '<p class="note">' + (section === "personas" ? ' Estas personas se usan como responsables en objetivos, proyectos y tareas. No se eliminan para conservar la trazabilidad.' : 'Los cambios de una sesión real se guardan en Firestore. En la maqueta solo cambian localmente.') + '</p>' +
       '<div class="list">' + (rows || '<p class="note">Todavía no hay elementos.</p>') + '</div>' +
       '<div class="stack"><button type="button" class="btn primary" data-project-action="new" data-section="' + esc(section) + '">+ Nuevo</button></div>');
   }
@@ -512,6 +640,25 @@
     const placeholder = field.placeholder ? ' placeholder="' + esc(field.placeholder) + '"' : "";
     if (field.type === "checkbox") {
       return '<label class="fld" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="' + esc(field.key) + '"' + (value ? " checked" : "") + '> ' + label + '</label>';
+    }
+    if (field.type === "people" || field.type === "person") {
+      const options = personFieldOptions(field, item);
+      const manage = '<div><button type="button" class="btn sm" data-project-action="manage" data-section="personas" data-return-section="' + esc(section) + '" data-return-id="' + esc(item.id || "") + '">Gestionar personas</button></div>';
+      if (field.type === "people") {
+        const selected = (Array.isArray(value) ? value : String(value || "").split(",")).map(entry => String(entry).trim());
+        const choices = options.map(option =>
+          '<label class="chk" style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="' + esc(field.key) + '" value="' + esc(option.value) + '"' + (selected.indexOf(option.value) >= 0 ? " checked" : "") + '> <span>' + esc(option.label) + '</span></label>'
+        ).join("");
+        return '<div class="fld"><span>' + label + '</span><div class="stack">' + (choices || '<p class="note">Agregue personas para poder asignarlas.</p>') + '</div>' + manage + '</div>';
+      }
+      const current = String(value == null ? "" : value);
+      const choices = options.map(option => '<option value="' + esc(option.value) + '"' + (current === option.value ? " selected" : "") + '>' + esc(option.label) + '</option>').join("");
+      return '<label class="fld">' + label + '<select name="' + esc(field.key) + '"' + required + '><option value="">Sin responsable</option>' + choices + '</select></label>' + manage;
+    }
+    if (field.type === "project") {
+      const projectField = projectFieldOptions(field, item);
+      const choices = projectField.options.map(option => '<option value="' + esc(option.value) + '"' + (projectField.current === option.value ? " selected" : "") + '>' + esc(option.label) + '</option>').join("");
+      return '<label class="fld">' + label + '<select name="' + esc(field.key) + '"><option value="">Sin proyecto</option>' + choices + '</select></label>';
     }
     if (field.type === "select") {
       const options = (field.options || []).map(option => {
@@ -540,25 +687,45 @@
     item[field.key] = value;
     (field.aliases || []).forEach(alias => {
       // Si el documento ya usaba el alias, se actualiza también; así no queda
-      // una categoría o moneda antigua coexistiendo con la nueva.
-      if (owns(item, alias)) item[alias] = value;
+      // una categoría o moneda antigua coexistiendo con la nueva. Un `type`
+      // legacy ajeno al catálogo de objetivos se conserva sin reescribirlo.
+      if (!owns(item, alias)) return;
+      if (field.key === "kind" && ["savings", "income", "expense"].indexOf(String(item[alias])) < 0) return;
+      item[alias] = value;
     });
   }
 
-  function openForm(section, id) {
+  function openForm(section, id, preset) {
     if (!canEdit(section)) {
       toast("Solo un administrador de la familia puede editar estos datos");
       return;
     }
-    const item = id ? getItem(section, id) : defaultItem(section);
-    if (!item) {
+    const current = id ? getItem(section, id) : null;
+    if (id && !current) {
       toast("Ese elemento ya no existe");
       return;
     }
+    const item = id ? Object.assign({}, current, clone(preset || {})) : Object.assign(defaultItem(section), clone(preset || {}));
     const fields = (SCHEMAS[section] || []).map(field => fieldHTML(field, item, section)).join("");
     showModal(closeButton() + '<h2 id="mt">' + (id ? "Editar" : "Nuevo") + " " + esc(SECTIONS[section].label) + '</h2>' +
       '<form id="project-item-form" data-section="' + esc(section) + '" data-id="' + esc(id || "") + '" data-session="' + esc(currentSessionKey()) + '" class="grid" style="gap:12px">' + fields +
       '<div class="stack"><button type="submit" class="btn primary">Guardar</button><button type="button" class="btn" data-project-action="close">Cancelar</button></div></form>');
+  }
+
+  function draftFromForm(form) {
+    const draft = {};
+    (SCHEMAS[form.dataset.section] || []).forEach(field => {
+      if (field.type === "people") {
+        draft[field.key] = Array.from(form.querySelectorAll('input[name="' + field.key + '"]:checked')).map(input => input.value);
+        return;
+      }
+      const input = form.elements[field.key];
+      if (!input) return;
+      if (field.type === "checkbox") draft[field.key] = input.checked;
+      else if (field.type === "number") draft[field.key] = input.value === "" ? 0 : Number(input.value);
+      else draft[field.key] = input.value;
+    });
+    return draft;
   }
 
   function readForm(form) {
@@ -570,6 +737,11 @@
     const item = Object.assign({}, current || defaultItem(section));
     if (id) item.id = id;
     (SCHEMAS[section] || []).forEach(field => {
+      if (field.type === "people") {
+        const selected = Array.from(form.querySelectorAll('input[name="' + field.key + '"]:checked')).map(input => input.value);
+        assignField(item, field, selected);
+        return;
+      }
       const input = form.elements[field.key];
       if (!input) return;
       let value;
@@ -764,8 +936,19 @@
       const action = button.dataset.projectAction;
       const section = button.dataset.section;
       if (action === "close") closeModal();
-      else if (action === "manage") openManager(section);
+      else if (action === "manage") {
+        if (button.dataset.returnSection) {
+          const form = root.document.getElementById("project-item-form");
+          root.__faminanzasFormDraft = {
+            section: button.dataset.returnSection,
+            id: button.dataset.returnId || "",
+            draft: form ? draftFromForm(form) : {}
+          };
+        }
+        openManager(section);
+      }
       else if (action === "new") openForm(section, "");
+      else if (action === "new-goal") openForm("objetivos", "", { projectId: button.dataset.project || "" });
       else if (action === "edit") openForm(section, button.dataset.id);
       else if (action === "new-maintenance") openMaintenance(button.dataset.id);
       else if (action === "edit-maintenance") openMaintenance(button.dataset.id, button.dataset.index);
@@ -802,9 +985,13 @@
         const session = currentSessionKey();
         saveItem(data.section, data.item).then(saved => {
           if (!saved || currentSessionKey() !== session) return;
+          const returnDraft = data.section === "personas" ? root.__faminanzasFormDraft : null;
           closeModal();
           notify();
-          toast("Cambios guardados");
+          if (returnDraft) {
+            openForm(returnDraft.section, returnDraft.id, returnDraft.draft);
+            toast("Persona guardada. Continúa con el formulario original.");
+          } else toast("Cambios guardados");
         }).catch(error => {
           if (currentSessionKey() === session) toast(error.message || "No se pudo guardar");
         });
@@ -822,6 +1009,8 @@
     openManager, openForm, openMaintenance,
     firstValue, currencyOf, normalizeCurrency, categoryOf, nameOf, notesOf, logsOf,
     acquisitionDateOf, locationOf, assetNumberOf, barcodeOf, qrOf, usefulLifeOf, depreciationOf,
-    numberOf, toCRC, fromCRC, convert, logCurrency, categoryOptions
+    numberOf, toCRC, fromCRC, convert, logCurrency, categoryOptions,
+    personKey, personName, personRole, projectIdOf, projectOptions, projectFinancials,
+    goalKindOf, goalExpenseOf, goalIncomeOf
   };
 });

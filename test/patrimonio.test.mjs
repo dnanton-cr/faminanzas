@@ -90,3 +90,46 @@ test('la depreciacion lineal respeta la vida util y no supera el costo', () => {
   assert.equal(future.accumulated, 0);
   assert.equal(future.bookValue, 1000);
 });
+
+test('el catalogo de personas conserva codigos heredados y ids estables', () => {
+  assert.equal(Patrimonio.SECTIONS.personas.collection, 'personas');
+  assert.equal(Patrimonio.SECTIONS.personas.key, 'PEOPLE');
+  assert.equal(Patrimonio.personKey({ id: 'firestore-id', code: 'A', n: 'Andrea' }), 'A');
+  assert.equal(Patrimonio.personKey({ id: 'firestore-id', n: 'Nueva persona' }), 'firestore-id');
+  assert.equal(Patrimonio.personName({ id: 'x', n: 'Andrea', r: 'Mamá' }), 'Andrea');
+  assert.equal(Patrimonio.personRole({ r: 'Mamá' }), 'Mamá');
+  assert.ok(Patrimonio.SCHEMAS.personas.some(field => field.key === 'n' && field.required));
+  assert.ok(Patrimonio.SCHEMAS.objetivos.some(field => field.key === 'who' && field.type === 'people'));
+  assert.ok(Patrimonio.SCHEMAS.proyectos.some(field => field.key === 'team' && field.type === 'people'));
+  assert.ok(Patrimonio.SCHEMAS.tareas.some(field => field.key === 'reminder'));
+});
+
+test('los objetivos vinculados alimentan gastos, ingresos y ahorro del proyecto', () => {
+  const project = { inv: 1000, ing: 500, v1: 1800, pending: 100, monthlyIncome: 50, incomeMonths: 12 };
+  const goals = [
+    { kind: 'expense', target: 300, cur: 100 },
+    { kind: 'income', cur: 70 },
+    { kind: 'savings', target: 1000, cur: 200, pace: 50 }
+  ];
+  const financial = Patrimonio.projectFinancials(project, goals);
+  assert.equal(financial.pendingBase, 100);
+  assert.equal(financial.pendingGoals, 200);
+  assert.equal(financial.pending, 300);
+  assert.equal(financial.monthlyBase, 50);
+  assert.equal(financial.incomeFromGoals, 70);
+  assert.equal(financial.monthlyIncome, 120);
+  assert.equal(financial.result, 1000);
+  assert.equal(financial.expectedSavings, 1000);
+  assert.equal(financial.projectedIncome, 1440);
+  assert.equal(financial.totalExpected, 2440);
+  const targeted = Patrimonio.projectFinancials(Object.assign({}, project, { saveTarget: 2000 }), goals);
+  assert.equal(targeted.expectedSavings, 2000);
+  assert.equal(targeted.totalExpected, 3440);
+  assert.equal(Patrimonio.projectIdOf({ proj: 'Pastelería' }), 'Pastelería');
+  assert.equal(Patrimonio.goalKindOf({ tipo: 'expense' }), 'expense');
+  assert.equal(Patrimonio.goalKindOf({ type: 'corto' }), 'savings');
+  assert.equal(Patrimonio.goalExpenseOf({ target: 500, cur: 200 }), 300);
+  assert.equal(Patrimonio.goalIncomeOf({ pace: 75, cur: 100 }), 75);
+  assert.equal(Patrimonio.goalIncomeOf({ pace: 0, cur: 100 }), 100);
+  assert.equal(Patrimonio.goalIncomeOf({ cur: 100 }), 100);
+});

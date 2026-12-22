@@ -237,6 +237,12 @@ var sum=function(a,f){f=f||function(x){return x};return a.reduce(function(s,x){r
 var esc=function(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
 
 var MEM={A:{n:'Andrea',r:'Mamá',c:'--c1'},L:{n:'Luis',r:'Papá',c:'--c3'},S:{n:'Sofía',r:'Hija',c:'--c2'},M:{n:'Mateo',r:'Hijo',c:'--c4'}};
+var PEOPLE=[
+ {id:'A',code:'A',n:'Andrea',r:'Mamá'},
+ {id:'L',code:'L',n:'Luis',r:'Papá'},
+ {id:'S',code:'S',n:'Sofía',r:'Hija'},
+ {id:'M',code:'M',n:'Mateo',r:'Hijo'}
+];
 var S={cur:'CRC',txf:'all',crmf:'Todos'};
 
 /* ---------- Datos de ejemplo (en colones) ---------- */
@@ -283,7 +289,7 @@ var LIAB=[
 var GOALS=[
  {id:'g1',h:'s',n:'Fondo de emergencia de 6 meses de gastos',who:['A','L'],cur:7400000,target:12000000,due:'Dic 2027',months:12,pace:400000,manual:true},
  {id:'g2',h:'s',n:'Liquidar el préstamo del vehículo',who:['L'],cur:2800000,target:8000000,due:'Dic 2027',months:12,pace:235000,manual:true},
- {id:'g3',h:'s',n:'Ventas de la pastelería de ₡450 mil al mes',who:['A','S'],cur:385000,target:450000,due:'Mar 2027',ok:true},
+ {id:'g3',h:'s',n:'Ventas de la pastelería de ₡450 mil al mes',who:['A','S'],cur:385000,target:450000,due:'Mar 2027',ok:true,kind:'income',projectId:'proyectos-2'},
  {id:'g4',h:'s',n:'Vacaciones familiares',who:['A','L','S','M'],cur:950000,target:1800000,due:'Nov 2027',months:11,pace:90000,manual:true},
  {id:'g5',h:'l',n:'Cancelar la hipoteca',who:['L','A'],cur:20700000,target:62000000,due:'2036',ok:true},
  {id:'g6',h:'l',n:'Fondo universitario de Sofía y Mateo',who:['A','L'],cur:6200000,target:30000000,due:'2033',months:72,pace:250000,manual:true},
@@ -291,10 +297,10 @@ var GOALS=[
  {id:'g8',h:'l',n:'Ingreso pasivo de ₡1,5 millones al mes',who:['L','A'],dyn:'passive',target:1500000,due:'2046',ok:true}
 ];
 var PROJ=[
- {n:'Cuarto independiente en alquiler',t:'Inmueble',inv:6800000,ing:2160000,v0:6800000,v1:8100000,st:'Operando',team:['L','A'],next:'Renovar el contrato de Karla (15 ene)'},
- {n:'Pastelería de Andrea',t:'Negocio',inv:2800000,ing:1980000,v0:2800000,v1:2200000,st:'Operando',team:['A','S'],next:'Cotizar pedidos de fin de año'},
- {n:'Paneles solares de la casa',t:'Ahorro de energía',inv:5400000,ing:1150000,v0:5400000,v1:5000000,st:'Operando',team:['L','M'],next:'Revisión anual de garantía (14 mar)'},
- {n:'Lote en Guanacaste',t:'Inversión',inv:22000000,ing:0,v0:22000000,v1:31000000,st:'Por vender',team:['L','A'],next:'Llamada de precio con la inmobiliaria (22 dic)'}
+ {n:'Cuarto independiente en alquiler',t:'Inmueble',inv:6800000,ing:2160000,v0:6800000,v1:8100000,st:'Operando',team:['L','A'],owner:'L',pending:250000,monthlyIncome:180000,incomeMonths:12,next:'Renovar el contrato de Karla (15 ene)'},
+ {n:'Pastelería de Andrea',t:'Negocio',inv:2800000,ing:1980000,v0:2800000,v1:2200000,st:'Operando',team:['A','S'],owner:'A',pending:150000,monthlyIncome:0,incomeMonths:12,next:'Cotizar pedidos de fin de año'},
+ {n:'Paneles solares de la casa',t:'Ahorro de energía',inv:5400000,ing:1150000,v0:5400000,v1:5000000,st:'Operando',team:['L','M'],owner:'L',pending:0,saveTarget:1200000,monthlyIncome:0,incomeMonths:12,next:'Revisión anual de garantía (14 mar)'},
+ {n:'Lote en Guanacaste',t:'Inversión',inv:22000000,ing:0,v0:22000000,v1:31000000,st:'Por vender',team:['L','A'],owner:'L',pending:0,monthlyIncome:0,incomeMonths:12,next:'Llamada de precio con la inmobiliaria (22 dic)'}
 ];
 var CRM=[
  {n:'Karla Jiménez',rel:'Inquilina del cuarto',tipo:'Inquilinos',proj:'Cuarto independiente',etapa:'Activa',next:'Renovación de contrato',date:'15 ene',who:'L'},
@@ -307,7 +313,7 @@ var CRM=[
  {n:'Seguros del Valle',rel:'Póliza del vehículo',tipo:'Proveedores',proj:'Familia',etapa:'Activa',next:'Renovar la póliza',date:'5 feb',who:'L'}
 ];
 var TASKS=[
- {t:'Enviar cotización a Pedro Alvarado',who:'A',due:'18 dic',done:false},
+ {t:'Enviar cotización a Pedro Alvarado',who:'A',due:'18 dic',projectId:'proyectos-2',reminder:'17 dic',done:false},
  {t:'Ordenar la lista del supermercado',who:'S',due:'17 dic',done:true},
  {t:'Registrar la mesada y el ahorro de Mateo',who:'M',due:'19 dic',done:false},
  {t:'Revisar el presupuesto de transporte',who:'L',due:'20 dic',done:false},
@@ -330,6 +336,12 @@ var byCat=function(type){var m={};TX.forEach(function(t){if(t.type===type)m[t.ca
 var invVal=function(){return sum(INV,function(i){return Number(i.val)||0})};
 var invCost=function(){return sum(INV,function(i){return Number(i.cost)||0})};
 var realProjects=function(){return window.FaminanzasProjects&&!Access.isDemo(window.faminanzasUser)&&window.FaminanzasProjects.status()==='real'};
+var currentRate=function(){
+ if(realProjects()&&window.FMConta&&FMConta.C&&FMConta.C.D&&FMConta.C.D.ajustes){
+  var rate=Number(FMConta.C.D.ajustes.tasa_usd_crc);if(rate>0)return rate;
+ }
+ return RATE;
+};
 
 /* Compatibilidad con los documentos heredados de Faminanzas y con Gestion. */
 var projectApi=function(){return window.FaminanzasProjects};
@@ -351,7 +363,7 @@ var barcodeOf=function(item){var P=projectApi();if(P)return P.barcodeOf(item);re
 var qrOf=function(item){var P=projectApi();if(P)return P.qrOf(item);return String(valueOf(item,['qr','qrCode','codigoQR','codigo_qr','qr_code'],'')|| '')};
 var usefulLifeOf=function(item){var P=projectApi();if(P)return P.usefulLifeOf(item);return Number(valueOf(item,['usefulLife','vidaUtil','vida_util','usefulLifeYears','lifeYears'],0))||0};
 var depreciationOf=function(item){var P=projectApi();return P?P.depreciationOf(item):{calculable:false}};
-var toCRC=function(value,currency){var P=projectApi();if(P)return P.toCRC(value,currency,RATE);var n=Number(value)||0;return currencyOf(currency)==='USD'?n*RATE:n};
+var toCRC=function(value,currency){var P=projectApi(),rate=currentRate();if(P)return P.toCRC(value,currency,rate);var n=Number(value)||0;return currencyOf(currency)==='USD'?n*rate:n};
 var logCurrency=function(log,asset){var P=projectApi();if(P)return P.logCurrency(log,asset);return currencyOf(valueOf(log,['currency','cur','moneda'],currencyOf(asset)))};
 var assetCostCRC=function(a){return toCRC(valueOf(a,['cost','costo'],0),currencyOf(a))};
 var assetValueCRC=function(a){return toCRC(valueOf(a,['val','value','valor'],0),currencyOf(a))};
@@ -386,14 +398,55 @@ var passive=function(){var c=byCat('in');return (c['Alquiler']||0)+(c['Inversion
 var gcur=function(g){return g.dyn==='nw'?nw():g.dyn==='passive'?(realProjects()?Number(g.cur)||0:passive()):Number(g.cur)||0};
 var gpct=function(g){var target=Number(g.target)||0;return target>0?Math.max(0,Math.min(1,gcur(g)/target)):0};
 var gneed=function(g){return g.months?Math.max(0,((Number(g.target)||0)-gcur(g))/g.months):null};
-var gstat=function(g){if(gpct(g)>=1&&Number(g.target)>0)return['Cumplido','good'];if(g.pace!=null)return Number(g.pace)>=gneed(g)?['En camino','good']:['Atención','warn'];return g.ok===false?['Atención','warn']:['En camino','good']};
+var gstat=function(g){if(gpct(g)>=1&&Number(g.target)>0)return['Cumplido','good'];if(g.pace!=null&&Number(g.pace)!==0)return Number(g.pace)>=gneed(g)?['En camino','good']:['Atención','warn'];return g.ok===false?['Atención','warn']:['En camino','good']};
+
+/* Proyectos y objetivos: los identificadores estables se prefieren, pero los
+   nombres y códigos heredados todavía se resuelven al leer los documentos. */
+var projectIdOf=function(item){var P=projectApi();return P?P.projectIdOf(item):String(valueOf(item,['projectId','proj','project','proyecto'],'')|| '')};
+var projectKey=function(p){return String(p&&p.id!=null?p.id:(projectIdOf(p)||nameOf(p)||''))};
+var projectNameById=function(id){var found=PROJ.filter(function(p){return projectKey(p)===String(id)})[0];return found?nameOf(found):''};
+var goalProjectId=function(g){
+ var raw=projectIdOf(g);if(!raw)return '';
+ var direct=PROJ.filter(function(p){return projectKey(p)===String(raw)||nameOf(p)===String(raw)})[0];
+ return direct?projectKey(direct):String(raw);
+};
+var goalsForProject=function(p){var id=projectKey(p);return GOALS.filter(function(g){return goalProjectId(g)===id})};
+var projectFinancials=function(p){
+ var P=projectApi(),linked=goalsForProject(p);if(P&&P.projectFinancials)return P.projectFinancials(p,linked);
+ var number=function(v){return Number(v)||0},inv=number(valueOf(p,['inv','inversion','investment'],0)),ing=number(valueOf(p,['ing','ingresos','income'],0)),v1=number(valueOf(p,['v1','valorActual','currentValue'],0)),pendingBase=number(valueOf(p,['pending','gastosPendientes','pendingExpenses'],0)),monthlyBase=number(valueOf(p,['monthlyIncome','ingresoMensual','incomeMonthly'],0));
+ var pendingGoals=sum(linked.filter(function(g){return goalKind(g)==='expense'}),function(g){return P&&P.goalExpenseOf?P.goalExpenseOf(g):Math.max(0,number(valueOf(g,['target','meta'],0))-number(valueOf(g,['cur','actual'],0)))}),incomeFromGoals=sum(linked.filter(function(g){return goalKind(g)==='income'}),function(g){var pace=valueOf(g,['pace'],null);return P&&P.goalIncomeOf?P.goalIncomeOf(g):(number(pace)!==0?number(pace):number(valueOf(g,['cur','actual','montoMensual','monthlyIncome'],0)))}),pending=pendingBase+pendingGoals,monthly=monthlyBase+incomeFromGoals,months=Math.max(0,number(valueOf(p,['incomeMonths','mesesIngreso'],12))),target=number(valueOf(p,['saveTarget','ahorroEsperado','expectedSavings'],0)),result=ing+v1-inv-pending,expected=target>0?target:result,projected=monthly*months;
+ return {investment:inv,income:ing,current:v1,pendingBase:pendingBase,pendingGoals:pendingGoals,pending:pending,monthlyBase:monthlyBase,incomeFromGoals:incomeFromGoals,monthlyIncome:monthly,months:months,savingsTarget:target,result:result,expectedSavings:expected,projectedIncome:projected,totalExpected:expected+projected};
+};
+var goalKind=function(g){var P=projectApi();if(P&&P.goalKindOf)return P.goalKindOf(g);var valid=['savings','income','expense'],keys=['kind','tipo','type'];for(var i=0;i<keys.length;i++){var k=String(valueOf(g,[keys[i]],'')||'');if(valid.indexOf(k)>=0)return k}return 'savings'};
+var goalKindLabel=function(g){var k=goalKind(g);return k==='income'?'Ingreso mensual':k==='expense'?'Gasto por realizar':'Ahorro'};
+var goalMonthlyExpected=function(g){
+ if(goalKind(g)!=='savings'||g.dyn==='nw'||g.dyn==='passive')return 0;
+ var pace=Number(g.pace),hasPace=g.pace!==undefined&&g.pace!==null&&g.pace!==''&&isFinite(pace)&&pace!==0;
+ if(hasPace)return pace;
+ var need=gneed(g);return need&&need>0?need:0;
+};
+var projectMonthlyContribution=function(p){
+ var f=projectFinancials(p),linked=goalsForProject(p).filter(function(g){return goalKind(g)==='savings'&&g.dyn!=='nw'&&g.dyn!=='passive'}),months=Math.max(1,f.months);
+ var savings=sum(linked,goalMonthlyExpected);if(!savings)savings=f.expectedSavings/months;
+ return f.monthlyIncome+savings;
+};
+var projectedFamilyIncome=function(){return sum(PROJ,function(p){return projectFinancials(p).monthlyIncome})};
+var projectedFamilySavings=function(){return sum(PROJ,function(p){return projectFinancials(p).totalExpected})};
+var netWorthSeries=function(){
+ var n=nw(),monthly=sum(PROJ,projectMonthlyContribution),values=[];
+ if(realProjects()){
+  for(var i=0;i<12;i++)values.push(n+monthly*(i-11));
+  return values;
+ }
+ return NWF.map(function(f,i){return n*f+monthly*(i-11)});
+};
 var alerts=function(){var c=byCat('out');return Object.keys(BUD).filter(function(k){return (c[k]||0)/BUD[k]>=.9}).map(function(k){return{cat:k,spent:c[k]||0,bud:BUD[k]}})};
 
 /* ---------- Formato ---------- */
 var nf=new Intl.NumberFormat('es-CR',{maximumFractionDigits:0});
 var nf1=new Intl.NumberFormat('es-CR',{maximumFractionDigits:1});
 var sym=function(){return S.cur==='CRC'?'₡':'US$';};
-var cv=function(n){return S.cur==='CRC'?n:n/RATE};
+var cv=function(n){return S.cur==='CRC'?n:n/currentRate()};
 var money=function(n){var v=Math.round(cv(n));return(v<0?'−':'')+sym()+nf.format(Math.abs(v))};
 var moneyC=function(n){var v=cv(n),a=Math.abs(v),s=v<0?'−':'';if(a>=1e6)return s+sym()+nf1.format(a/1e6)+' M';if(a>=1e3)return s+sym()+nf.format(Math.round(a/1e3))+' mil';return s+sym()+nf.format(Math.round(a))};
 var nf2=new Intl.NumberFormat('es-CR',{maximumFractionDigits:2});
@@ -411,6 +464,7 @@ var ICON={
  activos:'<path d="M4 21V9l8-5 8 5v12"/><path d="M9 21v-6h6v6"/>',
  clientes:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 3-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 5a3.5 3.5 0 010 7M18 14c2.4.6 3.5 2.6 3.5 6"/>',
  proyectos:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5h6v2M3 13h18"/>',
+ personas:'<circle cx="9" cy="8" r="3"/><path d="M3 20c0-4 2.5-6 6-6s6 2 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15 20c0-3 1.5-5 4-5s3 2 3 5"/>',
  reuniones:'<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4M16 3v4M4 10h16M8 14h5M8 17h8"/>',
  tareas:'<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>'
 };
@@ -422,10 +476,11 @@ var VIEWS=[
  {id:'activos',nav:'Activos y pasivos',title:'Activos y pasivos'},
  {id:'clientes',nav:'Clientes',title:'Clientes y contactos'},
  {id:'proyectos',nav:'Proyectos',title:'Proyectos'},
+ {id:'personas',nav:'Personas',title:'Personas de la familia'},
  {id:'reuniones',nav:'Reuniones',title:'Reuniones y minutas'},
  {id:'tareas',nav:'Tareas',title:'Tareas y automatización'}
 ];
-var PROJECT_VIEWS={objetivos:true,inversiones:true,activos:true,clientes:true,proyectos:true,tareas:true};
+var PROJECT_VIEWS={objetivos:true,inversiones:true,activos:true,clientes:true,proyectos:true,personas:true,tareas:true};
 
 var viewsForRole = function () {
   var user = window.faminanzasUser;
@@ -465,8 +520,23 @@ var applyRoleNavigation = function () {
 document.addEventListener('faminanzas-access-changed', applyRoleNavigation);
 document.addEventListener('faminanzas-role-ready', applyRoleNavigation);
 
-var av=function(k){var m=Object.prototype.hasOwnProperty.call(MEM,k)?MEM[k]:{n:String(k||'?'),r:'',c:'--c5'};return '<span class="av" style="--mc:var('+m.c+')" title="'+esc(m.n)+(m.r?' ('+esc(m.r)+')':'')+'">'+esc(m.n[0]||'?')+'</span>'};
-var avs=function(a){return '<span class="avs">'+(Array.isArray(a)?a:[]).map(av).join('')+'</span>'};
+var peopleItems=function(){var P=projectApi();return P?P.items('personas'):PEOPLE};
+var personInfo=function(k){
+ var P=projectApi(),key=String(k==null?'':k),list=peopleItems(),found=null;
+ for(var i=0;i<list.length;i++){
+  var p=list[i],pk=P?P.personKey(p):String(p.code||p.id||''),pn=P?P.personName(p):nameOf(p);
+  if(pk===key||pn===key||String(p.id||'')===key){found=p;break}
+ }
+ if(found){
+  var legacy=MEM[key]||MEM[String(found.code||found.id||'')]||null;
+  return {key:P?P.personKey(found):String(found.code||found.id||key),n:P?P.personName(found):nameOf(found),r:P?P.personRole(found):(found.r||''),c:legacy?legacy.c:'--c5'};
+ }
+ var m=Object.prototype.hasOwnProperty.call(MEM,key)?MEM[key]:{n:key||'?',r:'',c:'--c5'};
+ return {key:key,n:m.n,r:m.r,c:m.c};
+};
+var av=function(k){var m=personInfo(k);return '<span class="av" style="--mc:var('+m.c+')" title="'+esc(m.n)+(m.r?' ('+esc(m.r)+')':'')+'">'+esc(m.n[0]||'?')+'</span>'};
+var avs=function(a){var list=Array.isArray(a)?a:String(a||'').split(',').map(function(x){return x.trim()}).filter(Boolean);return '<span class="avs">'+list.map(av).join('')+'</span>'};
+var personOptions=function(selected){var P=projectApi(),list=peopleItems();if(!list.length)return Object.keys(MEM).map(function(k){return '<option value="'+esc(k)+'"'+(String(selected||'')===k?' selected':'')+'>'+esc(MEM[k].n)+'</option>'}).join('');return list.map(function(p){var key=P?P.personKey(p):String(p.code||p.id||''),name=P?P.personName(p):nameOf(p);return '<option value="'+esc(key)+'"'+(String(selected||'')===String(key)?' selected':'')+'>'+esc(name)+'</option>'}).join('')};
 var chip=function(t,c){return '<span class="chip '+esc(c||'')+'">'+esc(t)+'</span>'};
 var kpi=function(l,v,s,tone){return '<div class="kpi '+(tone||'')+'"><div class="l">'+l+'</div><div class="v">'+v+'</div><div class="s">'+s+'</div></div>'};
 var bar=function(p,tone){return '<div class="bar '+(tone||'')+'" role="img" aria-label="'+Math.round(p*100)+'%"><i style="width:'+Math.min(100,p*100).toFixed(1)+'%"></i></div>'};
@@ -485,8 +555,10 @@ function projectEmpty(message){
 }
 
 function spark(vals){
- var w=320,h=100,p=8,n=vals.length,mn=Math.min.apply(null,vals)*.97,mx=Math.max.apply(null,vals);
- var x=function(i){return p+i*(w-2*p)/(n-1)},y=function(v){return h-p-(v-mn)/(mx-mn)*(h-2*p)};
+ var w=320,h=100,p=8,n=vals.length;if(!n)return '';
+ var mn=Math.min.apply(null,vals),mx=Math.max.apply(null,vals);
+ if(mx===mn){mx=mn+1;mn=mn-1}else{var pad=(mx-mn)*.03;mn-=pad;mx+=pad}
+ var x=function(i){return p+i*(w-2*p)/Math.max(1,n-1)},y=function(v){return h-p-(v-mn)/(mx-mn)*(h-2*p)};
  var d=vals.map(function(v,i){return(i?'L':'M')+x(i).toFixed(1)+' '+y(v).toFixed(1)}).join('');
  var area=d+'L'+x(n-1).toFixed(1)+' '+(h-p)+'L'+x(0).toFixed(1)+' '+(h-p)+'Z';
  return '<svg class="spark" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="Evolución del patrimonio neto en los últimos 12 meses"><path d="'+area+'" fill="var(--brand)" opacity=".13"/><path d="'+d+'" fill="none" stroke="var(--brand)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="'+x(n-1).toFixed(1)+'" cy="'+y(vals[n-1]).toFixed(1)+'" r="4.5" fill="var(--brand)"/></svg>';
@@ -505,18 +577,18 @@ function donut(){
  return '<svg class="donut" viewBox="0 0 140 140" role="img" aria-label="Distribución del portafolio por tipo de activo">'+s+'<text class="dn" x="70" y="68" text-anchor="middle">'+moneyC(tot)+'</text><text class="tx" x="70" y="84" text-anchor="middle">portafolio</text></svg>';
 }
 function goalCard(g,full){
- var st=gstat(g),need=gneed(g),p=gpct(g);
+ var st=gstat(g),need=gneed(g),p=gpct(g),pid=goalProjectId(g),pname=projectNameById(pid);
  var P=window.FaminanzasProjects;
  var canContribute=full&&g.manual&&P&&P.canEdit('objetivos');
  return '<article class="goal"><div class="gh"><h3>'+esc(g.n)+'</h3>'+chip(st[0],st[1])+'</div>'+bar(p,st[1]==='warn'?'warn':'')+
  '<p class="gm"><b>'+moneyC(gcur(g))+'</b> de '+moneyC(g.target)+' · '+pc(p,0)+'</p>'+
+ (pid?'<div class="note">Proyecto: '+esc(pname||pid)+'</div>':'')+(goalKind(g)!=='savings'?'<div class="note">Tipo: '+esc(goalKindLabel(g))+'</div>':'')+
  '<div class="gf">'+avs(g.who)+'<span>Meta: '+esc(g.due)+'</span>'+(full&&need?'<span>Ritmo necesario: '+moneyC(need)+' al mes</span>':'')+(canContribute?'<button class="btn sm" data-a="aporte" data-id="'+esc(g.id)+'">+ '+moneyC(100000)+'</button>':'')+'</div></article>';
 }
 
 /* ---------- Vistas ---------- */
 function vTableroDemo(){
- var I=inc(),E=exp(),sv=I-E,rate=sv/I,al=alerts(),n=nw(),dn=NWF[11]/NWF[10]-1;
- var series=NWF.map(function(f){return n*f});
+ var I=inc(),E=exp(),sv=I-E,rate=sv/I,al=alerts(),n=nw(),series=netWorthSeries(),dn=series[10]?series[11]/series[10]-1:0,projectedIncome=projectedFamilyIncome(),projectedSavings=projectedFamilySavings();
  var txt='Al día 16, la familia ahorró el '+pc(rate,0)+' de sus ingresos ('+money(sv)+'). '+(al.length?al.length+(al.length>1?' categorías están':' categoría está')+' cerca de su límite: '+al.map(function(a){return a.cat.toLowerCase()}).join(' y ')+'. ':'Ninguna categoría supera el 90% de su presupuesto. ')+'El patrimonio neto es de '+money(n)+', un '+pc(dn)+' más que en noviembre.';
  var goals=GOALS.filter(function(g){return ['g1','g2','g6'].indexOf(g.id)>-1}).map(function(g){return '<div class="card">'+goalCard(g,false)+'</div>'}).join('');
  return '<section class="kpis">'+
@@ -524,7 +596,7 @@ function vTableroDemo(){
   kpi('Ingresos del mes',moneyC(I),'Salarios, negocio y rentas')+
   kpi('Gastos del mes',moneyC(E),pc(E/I,0)+' de los ingresos')+
   kpi('Ahorro del mes',moneyC(sv),'Tasa de ahorro '+pc(rate,0)+' · meta 25%',rate>=.25?'good':'warn')+'</section>'+
- '<section class="grid two"><div class="card"><h2>Patrimonio neto, últimos 12 meses</h2>'+spark(series)+'<div class="rng"><span>ene: '+moneyC(series[0])+'</span><span>dic: '+moneyC(series[11])+'</span></div></div>'+
+ '<section class="grid two"><div class="card"><h2>Patrimonio neto, últimos 12 meses</h2>'+spark(series)+'<div class="rng"><span>ene: '+moneyC(series[0])+'</span><span>dic: '+moneyC(series[11])+'</span></div><p class="note">Incluye el ingreso mensual y el ahorro esperado de los proyectos y sus objetivos vinculados.</p></div>'+
  '<div class="card"><h2>Ingresos y gastos, últimos 6 meses</h2>'+bars()+'</div></section>'+
  '<section class="grid two"><div class="card"><h2>Informe de la familia</h2><p>'+txt+'</p><div class="stack" style="margin-top:12px"><button class="btn primary" data-a="report">Ver informe del mes</button><span class="note">Se genera solo el día 1 de cada mes.</span></div></div>'+
  '<div class="card"><h2>Requiere atención</h2><div class="list">'+
@@ -532,7 +604,7 @@ function vTableroDemo(){
   '<div class="row"><div>Seguimiento a Pedro Alvarado<small>Cotización enviada · llamar el 18 dic</small></div>'+chip('Cliente','brand')+'</div>'+
   '<div class="row"><div>Pagar la tarjeta de crédito<small>Vence el 24 dic · '+money(380000)+'</small></div>'+chip('Tarea','')+'</div></div></div></section>'+
  '<section class="sec"><h2>Objetivos en curso</h2><div class="grid three">'+goals+'</div></section>'+
- '<section class="sec"><h2>Rentabilidad de los proyectos</h2><div class="card"><div class="list">'+PROJ.map(function(p){var r=projR(p);return '<div class="row"><div>'+p.n+'<small>'+p.t+' · '+p.st+'</small></div><span class="n '+(r>=0?'pos':'neg')+'">'+spc(r)+'</span></div>'}).join('')+'</div></div></section>';
+ '<section class="sec"><h2>Rentabilidad de los proyectos</h2><div class="card"><div class="list">'+PROJ.map(function(p){var r=projR(p);return '<div class="row"><div>'+p.n+'<small>'+p.t+' · '+p.st+'</small></div><span class="n '+(r>=0?'pos':'neg')+'">'+spc(r)+'</span></div>'}).join('')+'</div><p class="note">Ingreso mensual generado por proyectos: '+moneyC(projectedIncome)+' · Ahorro esperado total: '+moneyC(projectedSavings)+'.</p></div></section>';
 }
 function vObjetivos(){
  var mk=function(h){return GOALS.filter(function(g){return g.h===h}).map(function(g){return '<div class="card">'+goalCard(g,true)+'</div>'}).join('')};
@@ -550,7 +622,7 @@ function vConta(){
  var opts='<optgroup label="Ingresos">'+INCAT.map(function(c){return '<option>'+c+'</option>'}).join('')+'</optgroup><optgroup label="Gastos">'+Object.keys(BUD).map(function(c){return '<option>'+c+'</option>'}).join('')+'</optgroup>';
  return '<section class="grid two"><div class="card stmt"><h2>Estado de resultados, diciembre (al día 16)</h2><h3>Ingresos</h3>'+rows(ci)+'<div class="row tot"><span>Total de ingresos</span><span class="n">'+money(I)+'</span></div><h3>Gastos</h3>'+rows(ce)+'<div class="row tot"><span>Total de gastos</span><span class="n">'+money(E)+'</span></div><div class="row tot"><span>Resultado del mes</span><span class="n '+(I-E>=0?'pos':'neg')+'">'+money(I-E)+'</span></div></div>'+
  '<div class="card"><h2>Presupuesto contra gasto real</h2><div>'+buds+'</div><p class="note" style="margin-top:8px">Amarillo desde el 90% del presupuesto; rojo si lo supera.</p></div></section>'+
- '<section class="card"><h2>Registrar un movimiento</h2><form id="txform" class="txform"><label class="fld" for="tx-desc">Descripción<input id="tx-desc" required maxlength="60" placeholder="Ej.: Supermercado"></label><label class="fld" for="tx-amt">Monto ('+sym()+')<input id="tx-amt" type="number" min="1" step="any" required></label><label class="fld" for="tx-cat">Categoría<select id="tx-cat">'+opts+'</select></label><label class="fld" for="tx-who">Quién<select id="tx-who">'+Object.keys(MEM).map(function(k){return '<option value="'+k+'">'+MEM[k].n+'</option>'}).join('')+'</select></label><button class="btn primary" type="submit">Registrar</button></form></section>'+
+ '<section class="card"><h2>Registrar un movimiento</h2><form id="txform" class="txform"><label class="fld" for="tx-desc">Descripción<input id="tx-desc" required maxlength="60" placeholder="Ej.: Supermercado"></label><label class="fld" for="tx-amt">Monto ('+sym()+')<input id="tx-amt" type="number" min="1" step="any" required></label><label class="fld" for="tx-cat">Categoría<select id="tx-cat">'+opts+'</select></label><label class="fld" for="tx-who">Quién<select id="tx-who">'+personOptions()+'</select></label><button class="btn primary" type="submit">Registrar</button></form></section>'+
  '<section class="card"><div class="stack" style="justify-content:space-between"><h2>Movimientos</h2><div class="seg" role="group" aria-label="Filtrar movimientos">'+f('all','Todos')+f('in','Ingresos')+f('out','Gastos')+'</div></div><div class="scroll" style="margin-top:8px"><table class="tbl"><thead><tr><th>Fecha</th><th>Descripción</th><th>Categoría</th><th>Quién</th><th class="n">Monto</th></tr></thead><tbody>'+trows+'</tbody></table></div></section>';
 }
 function vInv(){
@@ -607,7 +679,7 @@ function vActivos(){
  '<section class="sec"><h2>Activos y mantenimiento</h2>'+(assetCards?'<div class="cards-c">'+assetCards+'</div>':'<p class="note">No hay activos registrados.</p>')+'</section>'+pas+
  '<section class="card"><h2>Reporte por categoría</h2>'+(reportRows?'<div class="scroll"><table class="tbl"><thead><tr><th>Categoría</th><th class="n">Activos</th><th class="n">Pasivos</th><th class="n">Mantenimiento</th><th class="n">Depreciación est.</th><th class="n">Neto</th></tr></thead><tbody>'+reportRows+'</tbody></table></div>':'<p class="note">Agrega categorías a los registros para generar este reporte.</p>')+'</section>'+
  '<p class="note">La depreciación es una estimación lineal sin valor residual, basada en costo, fecha de adquisición y vida útil; no modifica el valor de mercado registrado.</p>'+
- '<p class="note">Cada registro conserva su moneda original. Los totales y el reporte se convierten a '+(S.cur==='USD'?'dólares':'colones')+' usando ₡'+nf.format(RATE)+' por US$1.</p>';
+ '<p class="note">Cada registro conserva su moneda original. Los totales y el reporte se convierten a '+(S.cur==='USD'?'dólares':'colones')+' usando ₡'+nf.format(currentRate())+' por US$1.</p>';
 }
 function vClientes(){
  var tools='<div class="stack">'+projectManager('clientes','Editar clientes')+'</div>'+projectReadonlyNote();
@@ -620,27 +692,52 @@ function vClientes(){
  '<div class="seg" role="group" aria-label="Filtrar contactos" style="align-self:flex-start;flex-wrap:wrap">'+tipos.map(function(t){return '<button data-a="crmf" data-v="'+esc(t)+'" aria-pressed="'+(S.crmf===t)+'">'+esc(t)+'</button>'}).join('')+'</div>'+
  '<section class="cards-c">'+(list.length?list.map(function(c){return '<article class="card ct"><div class="gh"><div><h3>'+esc(c.n)+'</h3><span class="note">'+esc(c.rel)+'</span></div>'+chip(c.etapa,tone(c.etapa))+'</div><dl><dt>Proyecto</dt><dd>'+esc(c.proj)+'</dd><dt>Próximo paso</dt><dd>'+esc(c.next)+'</dd><dt>Fecha</dt><dd><b>'+esc(c.date)+'</b></dd><dt>Responsable</dt><dd>'+av(c.who)+'</dd></dl></article>'}).join(''):'<p class="note">No hay contactos con este filtro.</p>')+'</section>';
 }
+function vPersonas(){
+ var P=projectApi(),list=peopleItems(),can=P&&P.canEdit('personas');
+ var tools='<div class="stack">'+projectManager('personas','Editar personas')+'</div>'+projectReadonlyNote();
+ var cards=list.map(function(p){
+  var key=P?P.personKey(p):String(p.code||p.id||''),name=P?P.personName(p):nameOf(p),role=P?P.personRole(p):(p.r||''),contact=valueOf(p,['contact','contacto','phone','telefono'],''),notes=notesOf(p);
+  return '<article class="card ct"><div class="gh"><div><h3>'+esc(name)+'</h3><span class="note">'+esc(role||'Integrante de la familia')+'</span></div>'+av(key)+'</div>'+
+   (contact?'<p class="note">Contacto: '+esc(contact)+'</p>':'')+(notes?'<p class="note">'+esc(notes)+'</p>':'')+
+   (can?'<div class="stack" style="margin-top:8px"><button type="button" class="btn sm" data-project-action="edit" data-section="personas" data-id="'+esc(p.id)+'">Editar persona</button></div>':'')+'</article>';
+ }).join('');
+ return tools+(list.length?'<section class="cards-c">'+cards+'</section>':projectEmpty(realProjects()?'No hay personas registradas en la familia.':'Agrega las personas desde “Editar personas”.'))+
+  '<p class="note">Este catálogo se usa para asignar responsables en objetivos, proyectos y tareas. Los códigos heredados se conservan como opciones; las personas nuevas usan su identificador estable.</p>';
+}
 function projR(p){var inv=Number(p.inv)||0;return inv?((Number(p.ing)||0)+(Number(p.v1)||0)-inv)/inv:0}
 function vProy(){
  var tools='<div class="stack">'+projectManager('proyectos','Editar proyectos')+'</div>'+projectReadonlyNote();
  if(!PROJ.length)return tools+projectEmpty(realProjects()?'No hay proyectos registrados en la familia.':'Agrega el primer proyecto desde “Editar proyectos”.');
- return tools+'<section class="cards-c">'+PROJ.map(function(p){var r=projR(p),inv=Number(p.inv)||0,pb=inv?(Number(p.ing)||0)/inv:0;
+ var P=projectApi();
+ return tools+'<section class="cards-c">'+PROJ.map(function(p){
+  var r=projR(p),inv=Number(p.inv)||0,pb=inv?(Number(p.ing)||0)/inv:0,f=projectFinancials(p),linked=goalsForProject(p),ownerValue=valueOf(p,['owner','responsable','ownerId','responsableId'],''),owner=personInfo(ownerValue);
+  var goalRows=linked.map(function(g){return '<div class="row"><span>'+esc(g.n)+'<small>'+esc(goalKindLabel(g))+' · '+moneyC(gcur(g))+' de '+moneyC(g.target)+'</small></span>'+chip(gstat(g)[0],gstat(g)[1])+'</div>'}).join('');
   return '<article class="card ct pj"><div class="gh"><div><h3>'+esc(p.n)+'</h3><span class="note">'+esc(p.t)+'</span></div>'+chip(p.st,p.st==='Operando'?'good':'brand')+'</div>'+
   '<div><div class="note">Rentabilidad total</div><div class="big '+(r>=0?'pos':'neg')+'">'+spc(r)+'</div></div>'+
   '<div class="met"><span>Inversión inicial<b>'+moneyC(p.inv)+'</b></span><span>Ingreso acumulado<b>'+moneyC(p.ing)+'</b></span><span>Valor original<b>'+moneyC(p.v0)+'</b></span><span>Valor actual<b>'+moneyC(p.v1)+'</b></span></div>'+
+  '<div class="met"><span>Gastos por realizar<b>'+moneyC(f.pending)+'</b></span><span>Ahorro esperado<b>'+moneyC(f.expectedSavings)+'</b></span><span>Ingreso mensual<b>'+moneyC(f.monthlyIncome)+'</b></span><span>Ingreso proyectado ('+f.months+' meses)<b>'+moneyC(f.projectedIncome)+'</b></span></div>'+
+  '<p class="note">Desglose: otros gastos '+moneyC(f.pendingBase)+' + objetivos de gasto '+moneyC(f.pendingGoals)+' · ingreso base '+moneyC(f.monthlyBase)+' + objetivos de ingreso '+moneyC(f.incomeFromGoals)+'.</p>'+
+  (f.savingsTarget>0?'<p class="note">Meta de ahorro registrada: '+moneyC(f.savingsTarget)+' · Resultado calculado: '+moneyC(f.result)+'. Total esperado con ingresos: '+moneyC(f.totalExpected)+'.</p>':'')+
   '<div><div class="rng" style="margin:0 0 4px"><span>Inversión recuperada con ingresos</span><span>'+pc(pb,0)+'</span></div>'+bar(pb)+'</div>'+
-  '<div class="gf">'+avs(p.team)+'<span>Siguiente: '+esc(p.next)+'</span></div></article>'}).join('')+'</section>'+
- '<p class="note">Rentabilidad total = (ingreso acumulado + cambio de valor) ÷ inversión inicial. Es un cálculo simple, sin impuestos ni costos de mantenimiento.</p>';
+  '<div class="gf">'+avs(p.team)+(ownerValue?av(owner.key):'')+'<span>'+(ownerValue?'Responsable: '+esc(owner.n)+' · ':'')+'Siguiente: '+esc(p.next)+'</span></div>'+
+  '<div class="note" style="margin-top:8px">Objetivos vinculados</div><div class="list">'+(goalRows||'<p class="note">Aún no hay objetivos vinculados.</p>')+'</div>'+
+  (P&&P.canEdit('objetivos')?'<div class="stack" style="margin-top:8px"><button type="button" class="btn sm" data-project-action="new-goal" data-project="'+esc(projectKey(p))+'">+ Agregar objetivo a este proyecto</button></div>':'')+'</article>';
+ }).join('')+'</section>'+
+ '<p class="note">Rentabilidad total = (ingreso acumulado + cambio de valor) ÷ inversión inicial. Los objetivos de gasto e ingreso vinculados se suman a los campos base del proyecto. Si no hay una meta manual, el ahorro esperado = ingresos + valor actual − inversión − gastos por realizar. El ingreso mensual y el ritmo de los objetivos de ahorro alimentan la proyección del tablero.</p>';
 }
 function taskRow(o,canEdit){
- var t=o.t,id='tk'+o.i;
- return '<div class="chk'+(t.done?' done':'')+'"><input type="checkbox" id="'+id+'"'+(canEdit?' data-a="task" data-i="'+o.i+'"':' disabled')+(t.done?' checked':'')+'><label for="'+id+'"><span class="t">'+esc(t.t)+'</span><small>'+(t.who?esc(t.who)+' · ':'')+'Vence el '+esc(t.due)+'</small></label></div>';
+ var t=o.t,id='tk'+o.i,info=personInfo(t.who),pid=projectIdOf(t),pname=projectNameById(pid),reminder=valueOf(t,['reminder','recordatorio'],''),meta=[];
+ if(info.key)meta.push(info.n);
+ if(pid)meta.push('Proyecto: '+(pname||pid));
+ meta.push('Vence el '+String(t.due||''));
+ if(reminder)meta.push('Recordatorio: '+reminder);
+ return '<div class="chk'+(t.done?' done':'')+'"><input type="checkbox" id="'+id+'"'+(canEdit?' data-a="task" data-i="'+o.i+'"':' disabled')+(t.done?' checked':'')+'><label for="'+id+'"><span class="t">'+esc(t.t)+'</span><small>'+esc(meta.join(' · '))+'</small></label></div>';
 }
 function vTareas(){
  var P=window.FaminanzasProjects,canTasks=P&&P.canEdit('tareas'),canRules=P&&P.canEdit('reglas');
  var tools='<div class="stack">'+projectManager('tareas','Editar tareas')+projectManager('reglas','Editar reglas')+'</div>'+projectReadonlyNote();
- var groups=Object.create(null);TASKS.forEach(function(t,i){var k=t.who||'Sin responsable';(groups[k]=groups[k]||[]).push({t:t,i:i})});
- var by=Object.keys(groups).map(function(k){var m=Object.prototype.hasOwnProperty.call(MEM,k)?MEM[k]:null;return '<div class="card"><div class="stack" style="margin-bottom:6px">'+av(k)+'<b>'+esc(m?m.n:k)+'</b><span class="note">'+esc(m?m.r:'Responsable de tareas')+'</span></div>'+groups[k].map(function(o){return taskRow(o,canTasks)}).join('')+'</div>'}).join('');
+ var groups=Object.create(null);TASKS.forEach(function(t,i){var info=personInfo(t.who),k=info.key||'Sin responsable';(groups[k]=groups[k]||[]).push({t:t,i:i})});
+ var by=Object.keys(groups).map(function(k){var m=personInfo(k);return '<div class="card"><div class="stack" style="margin-bottom:6px">'+av(k)+'<b>'+esc(m.n||k)+'</b><span class="note">'+esc(m.r||'Responsable de tareas')+'</span></div>'+groups[k].map(function(o){return taskRow(o,canTasks)}).join('')+'</div>'}).join('');
  var rules=RULES.map(function(r,i){return '<div class="rule"><div><b>'+esc(r.n)+'</b><p>'+esc(r.d)+'</p><p class="note">'+esc(r.last)+'</p></div>'+(canRules?'<button class="sw" role="switch" aria-checked="'+!!r.on+'" aria-label="'+esc(r.n)+'" data-a="rule" data-i="'+i+'"></button>':chip(r.on?'Activa':'Inactiva',r.on?'good':''))+'</div>'}).join('');
  return tools+'<section class="grid two" style="align-items:start"><div class="sec"><h2>Quién hace qué</h2><div class="grid">'+(by||projectEmpty(realProjects()?'No hay tareas registradas.':'Agrega la primera tarea desde “Editar tareas”.'))+'</div></div><div class="sec"><h2>Reglas automáticas</h2><div class="card">'+(rules||'<p class="note">No hay reglas automáticas.</p>')+'</div><p class="note" style="margin-top:8px">Las reglas ahorran trabajo repetido. Las decisiones, como vender un activo o cambiar un presupuesto, siguen siendo de la familia y su asesora.</p></div></section>';
 }
@@ -661,8 +758,19 @@ function vContabilidad(){
  if(!Access.canRead(u))return '<div class="card"><h2>No tienes acceso a la contabilidad</h2></div>';
  return window.FMConta?window.FMConta.view():'<div class="card"><h2>No se pudo cargar la contabilidad</h2><p class="sub">No se muestran datos de ejemplo en una sesión real.</p></div>';
 }
-function vTableroReal(){return window.FMConta&&window.FMConta.tableroReal?window.FMConta.tableroReal():'<div class="card"><h2>Resultados de la familia</h2><p class="sub">No se pudo cargar el módulo de contabilidad.</p></div>'}
-function vTableroReader(){return window.FMConta?window.FMConta.tableroLector():'<div class="card"><h2>Resultados de la familia</h2><p class="sub">No se pudo cargar el módulo de contabilidad.</p></div>'}
+function netWorthCard(real){
+ var series=netWorthSeries(),rate=currentRate(),format=function(n){
+  if(real&&window.FMConta&&FMConta.F){try{return FMConta.F().c(n/rate)}catch(error){}}
+  return moneyC(n);
+ };
+ return '<section class="card"><h2>Patrimonio neto, últimos 12 meses</h2>'+spark(series)+'<div class="rng"><span>inicio: '+format(series[0])+'</span><span>actual: '+format(series[11])+'</span></div><p class="note">Proyección estimada con el patrimonio actual, los ingresos mensuales y el ahorro esperado de proyectos y objetivos vinculados; no son datos históricos.</p></section>';
+}
+function withNetWorthChart(html){
+ if(!realProjects()||(!PROJ.length&&!GOALS.length)||html.indexOf('Patrimonio neto, últimos 12 meses')>=0)return html;
+ return html+netWorthCard(true);
+}
+function vTableroReal(){var html=window.FMConta&&window.FMConta.tableroReal?window.FMConta.tableroReal():'<div class="card"><h2>Resultados de la familia</h2><p class="sub">No se pudo cargar el módulo de contabilidad.</p></div>';return withNetWorthChart(html)}
+function vTableroReader(){var html=window.FMConta?window.FMConta.tableroLector():'<div class="card"><h2>Resultados de la familia</h2><p class="sub">No se pudo cargar el módulo de contabilidad.</p></div>';return withNetWorthChart(html)}
 function vTablero(){
  var u=window.faminanzasUser;
  if (u && Access.canRead(u)) {
@@ -671,7 +779,7 @@ function vTablero(){
  if(!Access.isDemo(u))return '<div class="card"><h2>No tienes acceso al tablero</h2></div>';
  return vTableroDemo();
 }
-var VIEWFN={tablero:vTablero,objetivos:vObjetivos,contabilidad:vContabilidad,inversiones:vInv,activos:vActivos,clientes:vClientes,proyectos:vProy,reuniones:vReuniones,tareas:vTareas};
+var VIEWFN={tablero:vTablero,objetivos:vObjetivos,contabilidad:vContabilidad,inversiones:vInv,activos:vActivos,clientes:vClientes,proyectos:vProy,personas:vPersonas,reuniones:vReuniones,tareas:vTareas};
 
 /* ---------- Render y eventos ---------- */
 function render(){
@@ -746,8 +854,8 @@ window.faminanzasCurrency = function(){return S.cur};   /* moneda elegida: la us
 window.faminanzasToast = function(m){toast(m)};
   
 var tt;function toast(m){var t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(function(){t.classList.remove('on')},3200)}
-function openModal(html){$('#sheet').innerHTML=html;$('#modal').hidden=false;var b=$('#sheet [data-a="close"]');if(b)b.focus()}
-function closeModal(){$('#modal').hidden=true}
+function openModal(html){window.__faminanzasFormDraft=null;$('#sheet').innerHTML=html;$('#modal').hidden=false;var b=$('#sheet [data-a="close"]');if(b)b.focus()}
+function closeModal(){$('#modal').hidden=true;window.__faminanzasFormDraft=null}
 function report(){
  if(!Access.isDemo(window.faminanzasUser)){toast('El informe real se consulta desde Contabilidad');return}
  var I=inc(),E=exp(),al=alerts();
@@ -796,7 +904,7 @@ document.addEventListener('submit',function(e){
  e.preventDefault();var id=e.target.id;
  if(id==='txform'){
   if(!Access.isDemo(window.faminanzasUser))return;
-  var cat=$('#tx-cat').value,amt=Number($('#tx-amt').value)*(S.cur==='CRC'?1:RATE);if(!(amt>0))return;
+  var cat=$('#tx-cat').value,amt=Number($('#tx-amt').value)*(S.cur==='CRC'?1:currentRate());if(!(amt>0))return;
   TX.push({day:16,desc:$('#tx-desc').value.trim()||cat,cat:cat,amt:Math.round(amt),type:INCAT.indexOf(cat)>-1?'in':'out',who:$('#tx-who').value});
   render();toast('Movimiento registrado. El tablero ya lo incluye.');
  }else if(id==='advform'){
@@ -809,7 +917,7 @@ document.addEventListener('submit',function(e){
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!$('#modal').hidden)closeModal()});
 window.addEventListener('hashchange',function(){closeModal();render();window.scrollTo(0,0)});
 if(window.FaminanzasProjects){
-  window.FaminanzasProjects.bind({GOALS:GOALS,INV:INV,ASSETS:ASSETS,LIAB:LIAB,CRM:CRM,PROJ:PROJ,TASKS:TASKS,RULES:RULES});
+  window.FaminanzasProjects.bind({GOALS:GOALS,INV:INV,ASSETS:ASSETS,LIAB:LIAB,CRM:CRM,PROJ:PROJ,TASKS:TASKS,RULES:RULES,PEOPLE:PEOPLE});
 }
 render();
 })();

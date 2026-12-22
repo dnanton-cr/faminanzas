@@ -99,7 +99,7 @@ service cloud.firestore {
       return col in ['transacciones', 'ingresos', 'estados', 'presupuesto', 'config'];
     }
     function esColeccionProyecto(col) {
-      return col in ['objetivos', 'inversiones', 'activos', 'pasivos', 'clientes', 'proyectos', 'tareas', 'reglas'];
+      return col in ['objetivos', 'inversiones', 'activos', 'pasivos', 'clientes', 'proyectos', 'personas', 'tareas', 'reglas'];
     }
     function esConfigOperativa(id) {
       // Ajustes, visibilidad y proyectos son administración; estos documentos son datos operativos.
@@ -170,7 +170,7 @@ service cloud.firestore {
       allow delete: if puedeEscribirConta(familyId, col, id);
     }
 
-    // Objetivos, inversiones, activos, clientes, proyectos, tareas y reglas:
+    // Objetivos, inversiones, activos, clientes, proyectos, personas, tareas y reglas:
     // cualquier miembro activo puede consultarlos; solo el admin de la familia los escribe.
     // No se usan los datos ficticios de index.html como respaldo cuando falla una lectura.
     match /families/{familyId}/{col}/{id} {

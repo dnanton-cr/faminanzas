@@ -42,6 +42,7 @@ function seed(kind) {
     DB['families/nz/clientes/cliente-proto']={n:'CLIENTE_PROTO',rel:'Cliente',tipo:'Clientes',proj:'Proyecto real',etapa:'__proto__',next:'Contactar',date:'01 ene',who:'__proto__'};
     DB['families/nz/activos/activo-proto']={n:'ACTIVO_PROTO',cat:'__proto__',cost:10,val:20};
     DB['families/nz/reglas/regla-real']={n:'REGLA_REAL_SECRETO',d:'Descripción real',last:'Hoy',on:true};
+    DB['families/nz/personas/persona-real']={code:'A',n:'PERSONA_REAL_SECRETO',r:'Mamá'};
   })();`;
 }
 
@@ -98,6 +99,22 @@ try {
     assert.equal(await page.evaluate(() => FaminanzasProjects.status()), 'demo');
     assert.equal(errors.length, 0, 'maqueta proyectos: ' + errors.join('; '));
     console.log('✓ visitante edita solo la maqueta local sin escribir en Firestore');
+    await ctx.close();
+  }
+
+  {
+    const { page, ctx, errors } = await open(browser, 'admin');
+    await page.waitForFunction(() => window.faminanzasUser?.role === 'admin' && FaminanzasProjects.status() === 'real');
+    await page.click('a[href="#personas"]');
+    await page.waitForFunction(() => document.querySelector('#title').textContent === 'Personas de la familia');
+    assert((await page.locator('#view').innerText()).includes('PERSONA_REAL_SECRETO'), 'el catálogo lee personas reales');
+    await page.click('[data-project-action="manage"][data-section="personas"]');
+    await page.click('[data-project-action="new"][data-section="personas"]');
+    await page.fill('#project-item-form [name="n"]', 'Persona creada real');
+    await page.click('#project-item-form button[type="submit"]');
+    await page.waitForFunction(() => Object.entries(window.__DB).some(([path, data]) => path.startsWith('families/nz/personas/') && data.n === 'Persona creada real'));
+    assert.equal(errors.length, 0, 'personas reales: ' + errors.join('; '));
+    console.log('✓ admin lee y crea personas en families/nz/personas');
     await ctx.close();
   }
 
