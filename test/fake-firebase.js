@@ -15,15 +15,17 @@
   };
   const setPath = (obj, path, v) => { const p = path.split('.'); let o = obj; p.slice(0, -1).forEach(k => { o = o[k] = o[k] || {}; }); if (v === DEL) delete o[p[p.length - 1]]; else o[p[p.length - 1]] = v === SERVER ? nowTs() : v; };
 
+  const watchers = [];
+  const notify = () => watchers.slice().forEach(w => w());
   function snapDoc(path) { const d = DB[path]; return { id: path.split('/').pop(), exists: d !== undefined, data: () => (d === undefined ? undefined : clone(d)) }; }
   function docRef(path) {
     return {
       path, id: path.split('/').pop(),
       collection: n => colRef(path + '/' + n),
       get: async () => { STATS.reads++; return snapDoc(path); },
-      set: async (data, opt) => { STATS.writes++; if (opt && opt.mergeFields) { const cur = DB[path] || {}; const o = Object.assign({}, cur); opt.mergeFields.forEach(k => { if (k in data) o[k] = data[k]; }); DB[path] = clone(resolve(o)); } else if (opt && opt.merge) DB[path] = clone(resolve(data, DB[path])); else DB[path] = clone(resolve(data)); },
-      update: async data => { STATS.writes++; if (DB[path] === undefined) throw Object.assign(new Error('No document to update'), { code: 'not-found' }); const o = clone(DB[path]); for (const [k, v] of Object.entries(data)) setPath(o, k, v); DB[path] = o; },
-      delete: async () => { STATS.writes++; delete DB[path]; }
+      set: async (data, opt) => { STATS.writes++; if (opt && opt.mergeFields) { const cur = DB[path] || {}; const o = Object.assign({}, cur); opt.mergeFields.forEach(k => { if (k in data) o[k] = data[k]; }); DB[path] = clone(resolve(o)); } else if (opt && opt.merge) DB[path] = clone(resolve(data, DB[path])); else DB[path] = clone(resolve(data)); notify(); },
+      update: async data => { STATS.writes++; if (DB[path] === undefined) throw Object.assign(new Error('No document to update'), { code: 'not-found' }); const o = clone(DB[path]); for (const [k, v] of Object.entries(data)) setPath(o, k, v); DB[path] = o; notify(); },
+      delete: async () => { STATS.writes++; delete DB[path]; notify(); }
     };
   }
   function colRef(path, filters, order) {
@@ -31,6 +33,11 @@
       doc: id => docRef(path + '/' + (id || 'auto' + Math.random().toString(36).slice(2, 10))),
       where: (f, op, v) => colRef(path, (filters || []).concat([[f, op, v]]), order),
       orderBy: f => colRef(path, filters, f),
+      onSnapshot: (cb, err) => {
+        const emit = () => { const docs = Object.keys(DB).filter(p => p.startsWith(path + '/') && p.split('/').length === path.split('/').length + 1).map(snapDoc); STATS.reads += docs.length; cb({ docs, size: docs.length, metadata: { fromCache: false } }); };
+        const w = () => emit(); watchers.push(w); setTimeout(emit, 0);
+        return () => { const i = watchers.indexOf(w); if (i >= 0) watchers.splice(i, 1); };
+      },
       add: async data => { const r = q.doc(); await r.set(data); return r; },
       get: async () => {
         let docs = Object.keys(DB).filter(p => p.startsWith(path + '/') && p.split('/').length === path.split('/').length + 1).map(p => ({ p, d: DB[p] }));

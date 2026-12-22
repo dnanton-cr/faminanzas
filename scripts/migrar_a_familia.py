@@ -6,6 +6,11 @@ Uso:
   python scripts/migrar_a_familia.py --key RUTA/service-account.json --familia nz            # simulacro
   python scripts/migrar_a_familia.py --key RUTA/service-account.json --familia nz --aplicar  # escribe
 
+Reuniones (minutas) de Gestión: viven en OTRO proyecto Firebase (nanton-hub), colección gf_meetings.
+Con la clave de ese proyecto se copian a families/{fid}/meetings (mismos ids) y se guardan los
+nombres de proyecto en config/proyectos para poder mostrarlos:
+  python scripts/migrar_a_familia.py --key CLAVE_FINANZASNZ.json --familia nz --reuniones-key CLAVE_NANTON_HUB.json [--aplicar]
+
 NUNCA subas el JSON de la cuenta de servicio al repositorio. No borra las colecciones antiguas.
 Los ids de documento se conservan, así que se puede repetir sin duplicar.
 """
@@ -23,6 +28,7 @@ def main():
     ap.add_argument('--familia', default='nz')
     ap.add_argument('--aplicar', action='store_true')
     ap.add_argument('--sin-miembros', action='store_true')
+    ap.add_argument('--reuniones-key', help='clave de cuenta de servicio del proyecto nanton-hub (opcional)')
     a = ap.parse_args()
 
     firebase_admin.initialize_app(credentials.Certificate(a.key))
@@ -59,6 +65,18 @@ def main():
         }))
         print('config/ajustes: construido desde config/categorias')
 
+    if a.reuniones_key:
+        hub = firebase_admin.initialize_app(credentials.Certificate(a.reuniones_key), name='hub')
+        hdb = firestore.client(hub)
+        n = 0
+        for d in hdb.collection('gf_meetings').stream():
+            ops.append((base.collection('meetings').document(d.id), d.to_dict())); n += 1
+        print(f'reuniones (gf_meetings): {n} documentos')
+        proyectos = [{'id': d.id, 'title': (d.to_dict() or {}).get('title', d.id)} for d in hdb.collection('gf_projects').stream()]
+        if proyectos:
+            ops.append((base.collection('config').document('proyectos'), {'items': proyectos}))
+        print(f'config/proyectos: {len(proyectos)} proyectos (para mostrar los nombres)')
+
     miembros = []
     if not a.sin_miembros:
         for u in db.collection('usuarios').stream():
@@ -85,8 +103,11 @@ def main():
             b.set(ref, data, merge=True)
         b.commit()
     print(f'Escritos {len(todo)} documentos en families/{a.familia}.')
-    for col in COLS:
-        o = len(list(db.collection(col).select([]).stream()))
+    origen = {c: db.collection(c) for c in COLS}
+    if a.reuniones_key:
+        origen['meetings'] = hdb.collection('gf_meetings')
+    for col, ref in origen.items():
+        o = len(list(ref.select([]).stream()))
         n = len(list(base.collection(col).select([]).stream()))
         print(f'  {col}: origen {o} / destino {n}', '' if o <= n else '  <-- REVISAR')
 
