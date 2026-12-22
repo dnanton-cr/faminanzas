@@ -31,7 +31,8 @@
       + '<label class="fld">Tarjetas de crédito por persona<textarea name="personas" rows="4" placeholder="9704 = Andrea&#10;9712 = Luis">' + esc(aTextoPersonas(a.personas)) + '</textarea><span class="note">Una por línea: últimos 4 dígitos de la tarjeta y el nombre. Sirve para asignar cada compra del estado de cuenta.</span></label>'
       + '<label class="fld">Categorías y palabras clave<textarea name="cats" rows="10">' + esc(aTextoCats(a.categorias)) + '</textarea><span class="note">Una por línea. Si la descripción de una compra contiene alguna palabra, se asigna esa categoría; gana la primera que coincida.</span></label>'
       + '<div class="stack"><button class="btn primary" type="submit">Guardar ajustes</button><span class="note" id="cx-aj-msg"></span></div></form>';
-    const info = '<p class="note">Familia: <b>' + esc(u.familyId) + '</b> · tu rol: <b>' + (u.role === 'admin' ? 'administrador' : 'lector') + '</b>.</p>'
+    const roleName = root.FaminanzasAccess ? root.FaminanzasAccess.roleLabel(u) : (u.role === 'admin' ? 'Administrador' : u.role === 'editor' ? 'Editor' : 'Lector');
+    const info = '<p class="note">Familia: <b>' + esc(u.familyId) + '</b> · tu rol: <b>' + esc(roleName) + '</b>.</p>'
       + (lec ? '<p class="note">Última carga: ' + lec.tx + ' transacciones y ' + lec.ingresos + ' ingresos leídos de Firestore' + (lec.desdeCache ? ' (el resto salió del caché de este navegador)' : '') + '. Firestore gratuito permite 50 000 lecturas al día.</p>' : '')
       + '<div class="stack"><button class="btn" data-c="recargar-todo">Recargar todo (ignorar el caché)</button></div>';
     return '<section class="grid two" style="align-items:start">' + M.card('Ajustes de la familia', f) + M.card('Datos', info) + '</section>';

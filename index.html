@@ -217,8 +217,13 @@ h1{font:700 clamp(26px,4vw,34px)/1.1 var(--display);letter-spacing:-.02em;text-w
 <div class="modal" id="modal" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="mt" id="sheet"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="js/access.js"></script>
 <script>
 (function(){
+if (!window.faminanzasUser) {
+  window.faminanzasUser = { role: 'demo', isDemo: true, familyId: null };
+}
+var Access = window.FaminanzasAccess;
 var RATE=510;
 var $=function(s){return document.querySelector(s)};
 var sum=function(a,f){f=f||function(x){return x};return a.reduce(function(s,x){return s+f(x)},0)};
@@ -363,37 +368,35 @@ var VIEWS=[
 ];
 
 var viewsForRole = function () {
-  var role = window.faminanzasUser &&
-             window.faminanzasUser.role;
-  if (role === 'admin') return VIEWS;
+  var user = window.faminanzasUser;
+  /* Sin sesión, o con una sesión que no tiene membresía activa, se muestra la maqueta. */
+  if (!user || user.isDemo || Access.normalizeRole(user.role) === 'demo') return VIEWS;
+  var role = Access.normalizeRole(user.role);
+  if (role === 'admin' || role === 'editor') return VIEWS;
   if (role === 'reader') {
     return VIEWS.filter(function (view) {
-      /* El lector ve el Tablero y, si la familia lo permite (config/visibilidad), las Reuniones. */
+      /* El lector ve el Tablero y, si la familia lo permite, las Reuniones. */
       return view.id === 'tablero' ||
         (view.id === 'reuniones' && window.FMReuniones && window.FMReuniones.lectorVe());
     });
   }
   return [];
 };
-    
-  var applyRoleNavigation = function () {
-    var role = window.faminanzasUser && window.faminanzasUser.role;
-  
-    if (!role) return;
-  
-    document.body.setAttribute('data-user-role', role);
-  
-    document.querySelectorAll('[data-view], [data-nav-view]').forEach(function (element) {
-      var viewId = element.dataset.view || element.dataset.navView;
-      var allowed = role !== 'reader' || viewId === 'tablero';
-  
-      element.hidden = !allowed;
-    });
-  };
-  
-  document.addEventListener('faminanzas-role-ready', function () {
-    applyRoleNavigation();
+
+var applyRoleNavigation = function () {
+  var user = window.faminanzasUser;
+  var role = user && Access.normalizeRole(user.role);
+  var allowed = viewsForRole().map(function (view) { return view.id; });
+
+  document.body.setAttribute('data-user-role', role || 'demo');
+  document.querySelectorAll('[data-view], [data-nav-view]').forEach(function (element) {
+    var viewId = element.dataset.view || element.dataset.navView;
+    element.hidden = allowed.indexOf(viewId) === -1;
   });
+};
+
+document.addEventListener('faminanzas-access-changed', applyRoleNavigation);
+document.addEventListener('faminanzas-role-ready', applyRoleNavigation);
 
 var av=function(k){var m=MEM[k];return '<span class="av" style="--mc:var('+m.c+')" title="'+m.n+' ('+m.r+')">'+m.n[0]+'</span>'};
 var avs=function(a){return '<span class="avs">'+a.map(av).join('')+'</span>'};
@@ -429,7 +432,7 @@ function goalCard(g,full){
 }
 
 /* ---------- Vistas ---------- */
-function vTablero(){
+function vTableroDemo(){
  var I=inc(),E=exp(),sv=I-E,rate=sv/I,al=alerts(),n=nw(),dn=NWF[11]/NWF[10]-1;
  var series=NWF.map(function(f){return n*f});
  var txt='Al día 16, la familia ahorró el '+pc(rate,0)+' de sus ingresos ('+money(sv)+'). '+(al.length?al.length+(al.length>1?' categorías están':' categoría está')+' cerca de su límite: '+al.map(function(a){return a.cat.toLowerCase()}).join(' y ')+'. ':'Ninguna categoría supera el 90% de su presupuesto. ')+'El patrimonio neto es de '+money(n)+', un '+pc(dn)+' más que en noviembre.';
@@ -512,32 +515,43 @@ function vTareas(){
  var rules=RULES.map(function(r,i){return '<div class="rule"><div><b>'+r.n+'</b><p>'+r.d+'</p><p class="note">'+r.last+'</p></div><button class="sw" role="switch" aria-checked="'+r.on+'" aria-label="'+r.n+'" data-a="rule" data-i="'+i+'"></button></div>'}).join('');
  return '<section class="grid two" style="align-items:start"><div class="sec"><h2>Quién hace qué</h2><div class="grid">'+by+'</div></div><div class="sec"><h2>Reglas automáticas</h2><div class="card">'+rules+'</div><p class="note" style="margin-top:8px">Las reglas ahorran trabajo repetido. Las decisiones, como vender un activo o cambiar un presupuesto, siguen siendo de la familia y su asesora.</p></div></section>';
 }
-/* Contabilidad real (js/conta/*): lee families/{fid}/… de Firestore. vConta queda como respaldo con datos de ejemplo. */
-function vReuniones(){return window.FMReuniones?window.FMReuniones.view():'<div class="card"><h2>Cargando las reuniones…</h2></div>'}
-function vContabilidad(){return window.FMConta?window.FMConta.view():vConta()}
+/* La maqueta nunca llama a los módulos que leen Firestore. */
+function vReunionesDemo(){
+ return '<section class="card"><h2>Reuniones y minutas</h2>'+
+  '<p class="note">Vista de demostración con una reunión ficticia. En el servicio, las minutas quedan vinculadas a los proyectos y participantes de cada familia.</p>'+
+  '<div class="list"><div class="row"><div>Reunión familiar de ejemplo<small>Revisión de objetivos · datos ficticios</small></div><span class="chip">Maqueta</span></div></div></section>';
+}
+function vReuniones(){
+ var u=window.faminanzasUser;
+ if (Access.isDemo(u)) return vReunionesDemo();
+ return window.FMReuniones?window.FMReuniones.view():'<div class="card"><h2>Cargando las reuniones…</h2></div>';
+}
+function vContabilidad(){
+ var u=window.faminanzasUser;
+ if (Access.isDemo(u)) return vConta();
+ return window.FMConta?window.FMConta.view():vConta();
+}
+function vTableroReal(){return window.FMConta&&window.FMConta.tableroReal?window.FMConta.tableroReal():'<div class="card"><h2>Resultados de la familia</h2><p class="sub">No se pudo cargar el módulo de contabilidad.</p></div>'}
 function vTableroReader(){return window.FMConta?window.FMConta.tableroLector():'<div class="card"><h2>Resultados de la familia</h2><p class="sub">No se pudo cargar el módulo de contabilidad.</p></div>'}
+function vTablero(){
+ var u=window.faminanzasUser;
+ if (u && Access.canRead(u)) {
+  return Access.normalizeRole(u.role)==='reader'?vTableroReader():vTableroReal();
+ }
+ return vTableroDemo();
+}
 var VIEWFN={tablero:vTablero,objetivos:vObjetivos,contabilidad:vContabilidad,inversiones:vInv,activos:vActivos,clientes:vClientes,proyectos:vProy,reuniones:vReuniones,tareas:vTareas};
 
 /* ---------- Render y eventos ---------- */
 function render(){
   var user = window.faminanzasUser;
+  var demo = Access.isDemo(user);
   var allowed = viewsForRole();
-
   var app = document.querySelector('.app');
-  if (app) {
-    app.hidden = true;
-  }
+  if (app) app.hidden = true;
 
-  if (!user || !user.role) {
-    $('#nav').innerHTML = '';
-    $('#title').textContent = 'Acceso restringido';
-    $('#view').innerHTML =
-      '<div class="card"><h2>Inicia sesión para continuar</h2>' +
-      '<p>Debes validar tu cuenta para consultar Faminanzas.</p></div>';
-    return;
-  }
-
-  if (!allowed.length) {
+  /* Una sesión real debe tener una membresía activa y un rol reconocido. */
+  if (!demo && (!user || !Access.canRead(user) || !allowed.length)) {
     $('#nav').innerHTML = '';
     $('#title').textContent = 'Acceso denegado';
     $('#view').innerHTML =
@@ -546,24 +560,19 @@ function render(){
     return;
   }
 
-  if (app) {
-    app.hidden = false;
-  }
+  if (app) app.hidden = false;
 
   var id = location.hash.slice(1);
-  var v = allowed.filter(function (x) {
-    return x.id === id;
-  })[0] || allowed[0];
-
-  if (location.hash !== '#' + v.id) {
-    history.replaceState(null, '', '#' + v.id);
-  }
-
+  var v = allowed.filter(function (x) { return x.id === id; })[0] || allowed[0];
+  if (!v) return;
+  if (location.hash !== '#' + v.id) history.replaceState(null, '', '#' + v.id);
   $('#title').textContent = v.title;
 
-  /* La nota de "datos de ejemplo" no aplica donde se muestran datos reales de la familia. */
+  /* La nota de ejemplo permanece visible en las vistas ficticias de cualquier modo. */
   var demoNote = $('#demoNote');
-  if (demoNote) demoNote.hidden = (v.id === 'contabilidad') || (v.id === 'reuniones') || (user.role === 'reader' && v.id === 'tablero');
+  if (demoNote) {
+    demoNote.hidden = !demo && (v.id === 'contabilidad' || v.id === 'reuniones' || v.id === 'tablero');
+  }
 
   $('#nav').innerHTML = allowed.map(function (x) {
     return '<a class="nv" href="#' + x.id + '"' +
@@ -572,7 +581,8 @@ function render(){
       ICON[x.id] + '</svg>' + x.nav + '</a>';
   }).join('');
 
-  if (user.role === 'admin') {
+  var role = user && Access.normalizeRole(user.role);
+  if (!demo && role === 'admin') {
     $('#nav').innerHTML +=
       '<a class="nv" href="inversionistas.html">' +
       '<svg viewBox="0 0 24 24" aria-hidden="true">' +
@@ -580,23 +590,16 @@ function render(){
   }
 
   var FR = window.FMReuniones;
-  if (v.id === 'reuniones' && FR && FR.alive()) {
-    /* la pantalla de reuniones ya está abierta: no se reconstruye para no perder lo que se está escribiendo */
+  if (!demo && v.id === 'reuniones' && FR && FR.alive()) {
+    /* No se reconstruye una pantalla abierta para no perder lo que se está escribiendo. */
   } else {
     if (FR) FR.unmount();
-    if (user.role === 'reader' && v.id === 'tablero') {
-      $('#view').innerHTML = vTableroReader();
-    } else {
-      $('#view').innerHTML = VIEWFN[v.id]();
-    }
-    if (v.id === 'reuniones' && FR) FR.mount();
+    $('#view').innerHTML = VIEWFN[v.id]();
+    if (!demo && v.id === 'reuniones' && FR) FR.mount();
   }
 
   document.querySelectorAll('[data-a="cur"]').forEach(function (b) {
-    b.setAttribute(
-      'aria-pressed',
-      String(b.dataset.v === S.cur)
-    );
+    b.setAttribute('aria-pressed', String(b.dataset.v === S.cur));
   });
 }
 
