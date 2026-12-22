@@ -125,6 +125,23 @@
       + M.card('Gasto de los últimos meses', Ch.bars({ labels: ms.map(Core.nombreMes), aria: 'Gasto por mes', series: [{ name: 'Gasto', color: 'var(--c2)', values: ms.map(m => porMes[m] || 0) }], fmt: F.c, fmtFull: F.m })) + '</section>';
   };
 
+  function informeFamiliaCard(mes, r, ahorro, informe, F) {
+    const hayIngreso = r.hayIngreso, positive = hayIngreso && r.balance >= 0;
+    const status = !hayIngreso ? 'Sin ingresos' : positive ? 'Superávit' : 'Déficit';
+    const tone = !hayIngreso ? '' : positive ? 'good' : 'warn';
+    const valueTone = !hayIngreso ? '' : positive ? 'pos' : 'neg';
+    return '<section class="card family-report">'
+      + '<div class="family-report-kicker"><span class="eyebrow">Resumen mensual</span><span class="chip brand">' + esc(Core.nombreMes(mes)) + '</span></div>'
+      + '<h2>Informe de la familia</h2>'
+      + '<div class="family-report-hero"><div><span class="family-report-label">Balance del mes</span><strong class="family-report-value ' + valueTone + '">' + (hayIngreso ? F.c(r.balance) : '—') + '</strong><span class="family-report-caption">' + (hayIngreso ? 'Ingresos menos gastos del mes' : 'Registra ingresos para calcular el balance') + '</span></div><span class="chip ' + tone + '">' + status + '</span></div>'
+      + '<div class="family-report-metrics" aria-label="Resumen financiero del mes">'
+      + '<div class="family-report-metric"><span>Ingresos</span><b>' + F.c(r.ingreso) + '</b></div>'
+      + '<div class="family-report-metric"><span>Gastos</span><b>' + F.c(r.gasto) + '</b></div>'
+      + '<div class="family-report-metric"><span>Tasa de ahorro</span><b>' + (ahorro != null ? F.pc(ahorro) : '—') + '</b></div></div>'
+      + '<p class="family-report-story">' + informe + '</p>'
+      + '<div class="family-report-footer"><a class="btn primary" href="#contabilidad">Ver detalle en Contabilidad</a></div></section>';
+  }
+
   // Tablero principal de Faminanzas para editores y administradores de una familia real (sin datos ficticios).
   M.tableroReal = function () {
     const C = M.C;
@@ -187,7 +204,7 @@
     return barra + kpis
       + '<section class="grid two">' + M.card('Ingresos y gastos, últimos 6 meses', barras) + M.card('Gasto por categoría', donut) + '</section>'
       + '<section class="grid two">'
-      + M.card('Informe de la familia', '<p>' + informe + '</p><div class="stack" style="margin-top:12px"><a class="btn primary" href="#contabilidad">Ver detalle en Contabilidad</a></div>')
+      + informeFamiliaCard(mes, r, ahorro, informe, F)
       + M.card('Requiere atención', reqAt) + '</section>'
       + M.card('Aporte neto por persona <span class="note">ingresos + ahorro − gastos</span>', '<div class="list">' + perRows + '</div>');
   };

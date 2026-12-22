@@ -67,6 +67,9 @@ try {
   console.log('ADMIN');
   const { page, ctx, errores } = await abrir(browser, 'admin');
   await page.waitForSelector('.nv');
+  await page.waitForSelector('.family-report');
+  const informeTablero = await page.locator('.family-report').textContent();
+  ok(informeTablero.includes('Informe de la familia') && informeTablero.includes('Balance del mes') && informeTablero.includes('Tasa de ahorro'), 'tablero principal muestra el resumen formateado');
   await page.click('a[href="#contabilidad"]');
   await page.waitForSelector('.cx-tabs');
   const txt = () => page.locator('#view').innerText();

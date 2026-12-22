@@ -150,6 +150,31 @@ h1{font:700 clamp(26px,4vw,34px)/1.1 var(--display);letter-spacing:-.02em;text-w
 .pj .met{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;font-size:13px;color:var(--ink-2)}
 .pj .met b{display:block;color:var(--ink);font-size:15px;font-variant-numeric:tabular-nums}
 .note{font-size:12.5px;color:var(--ink-2)}
+
+/* Informe familiar: resumen jerarquizado, con el balance como punto de atención. */
+.family-report{position:relative;display:flex;flex-direction:column;overflow:hidden;background:linear-gradient(135deg,var(--surface) 0%,var(--brand-soft) 145%)}
+.family-report::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--brand)}
+.family-report-kicker{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.family-report-kicker .eyebrow{margin:0}
+.family-report>h2{font-size:20px}
+.family-report-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-top:14px;padding:15px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.family-report-label{display:block;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2)}
+.family-report-value{display:block;margin-top:3px;font:700 clamp(26px,4vw,34px)/1.1 var(--display);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.family-report-caption{display:block;margin-top:5px;font-size:12.5px;color:var(--ink-2)}
+.family-report-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.family-report-metric{min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
+.family-report-metric span{display:block;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2)}
+.family-report-metric b{display:block;margin-top:3px;font:600 15px/1.25 var(--display);font-variant-numeric:tabular-nums;white-space:nowrap}
+.family-report-story{margin:14px 0 16px!important;font-size:14px;line-height:1.65;color:var(--ink-2);overflow-wrap:anywhere}
+.family-report-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:auto;padding-top:14px;border-top:1px solid var(--line)}
+.family-report-footer .note{max-width:230px}
+@media (max-width:520px){
+  .family-report-hero{flex-direction:column;gap:10px}
+  .family-report-metrics{grid-template-columns:1fr}
+  .family-report-metric b{white-space:normal}
+  .family-report-footer{align-items:flex-start;flex-direction:column}
+  .family-report-footer .note{max-width:none}
+}
 .btn.danger{color:var(--bad);border-color:var(--bad)}
 .asset-card .gh{gap:14px}.asset-card .gh>div{min-width:0}.asset-card .n{text-align:right;font-variant-numeric:tabular-nums}
 .asset-card details{margin-top:8px}.asset-card summary{cursor:pointer;color:var(--brand);font-size:13px;font-weight:600}
@@ -622,6 +647,19 @@ function goalCard(g,full){
 }
 
 /* ---------- Vistas ---------- */
+function familyReportDemo(I,E,sv,rate,txt){
+ var positive=sv>=0,status=positive?'Superávit':'Déficit',tone=positive?'good':'warn';
+ return '<div class="card family-report">'
+  + '<div class="family-report-kicker"><span class="eyebrow">Resumen del mes</span><span class="chip brand">Diciembre</span></div>'
+  + '<h2>Informe de la familia</h2>'
+  + '<div class="family-report-hero"><div><span class="family-report-label">Balance del mes</span><strong class="family-report-value '+(positive?'pos':'neg')+'">'+money(sv)+'</strong><span class="family-report-caption">Ingresos menos gastos del mes</span></div><span class="chip '+tone+'">'+status+'</span></div>'
+  + '<div class="family-report-metrics" aria-label="Resumen financiero del mes">'
+  + '<div class="family-report-metric"><span>Ingresos</span><b>'+money(I)+'</b></div>'
+  + '<div class="family-report-metric"><span>Gastos</span><b>'+money(E)+'</b></div>'
+  + '<div class="family-report-metric"><span>Tasa de ahorro</span><b>'+pc(rate,0)+'</b></div></div>'
+  + '<p class="family-report-story">'+txt+'</p>'
+  + '<div class="family-report-footer"><button class="btn primary" data-a="report">Ver informe del mes</button><span class="note">Se genera solo el día 1 de cada mes.</span></div></div>';
+}
 function vTableroDemo(){
  var I=inc(),E=exp(),sv=I-E,rate=sv/I,al=alerts(),n=nw(),series=netWorthSeries(),dn=series[10]?series[11]/series[10]-1:0,projectedIncome=projectedFamilyIncome(),projectedSavings=projectedFamilySavings();
  var txt='Al día 16, la familia ahorró el '+pc(rate,0)+' de sus ingresos ('+money(sv)+'). '+(al.length?al.length+(al.length>1?' categorías están':' categoría está')+' cerca de su límite: '+al.map(function(a){return a.cat.toLowerCase()}).join(' y ')+'. ':'Ninguna categoría supera el 90% de su presupuesto. ')+'El patrimonio neto es de '+money(n)+', un '+pc(dn)+' más que en noviembre.';
@@ -633,7 +671,7 @@ function vTableroDemo(){
   kpi('Ahorro del mes',moneyC(sv),'Tasa de ahorro '+pc(rate,0)+' · meta 25%',rate>=.25?'good':'warn')+'</section>'+
  '<section class="grid two"><div class="card"><h2>Patrimonio neto, últimos 12 meses</h2>'+spark(series)+'<div class="rng"><span>ene: '+moneyC(series[0])+'</span><span>dic: '+moneyC(series[11])+'</span></div><p class="note">Incluye el ingreso mensual y el ahorro esperado de los proyectos, sus objetivos vinculados y las inversiones.</p></div>'+
  '<div class="card"><h2>Ingresos y gastos, últimos 6 meses</h2>'+bars()+'</div></section>'+
- '<section class="grid two"><div class="card"><h2>Informe de la familia</h2><p>'+txt+'</p><div class="stack" style="margin-top:12px"><button class="btn primary" data-a="report">Ver informe del mes</button><span class="note">Se genera solo el día 1 de cada mes.</span></div></div>'+
+ '<section class="grid two">'+familyReportDemo(I,E,sv,rate,txt)+
  '<div class="card"><h2>Requiere atención</h2><div class="list">'+
   al.map(function(a){return '<div class="row"><div>Presupuesto de '+a.cat.toLowerCase()+'<small>'+moneyC(a.spent)+' de '+moneyC(a.bud)+'</small></div>'+chip(pc(a.spent/a.bud,0),'warn')+'</div>'}).join('')+
   '<div class="row"><div>Seguimiento a Pedro Alvarado<small>Cotización enviada · llamar el 18 dic</small></div>'+chip('Cliente','brand')+'</div>'+

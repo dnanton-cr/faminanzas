@@ -167,6 +167,9 @@ try {
   await page.waitForFunction(() => document.querySelector('#title').textContent === 'Resultados de la familia');
   text = await page.locator('#view').innerText();
   assert(text.includes('Patrimonio neto, últimos 12 meses') && text.includes('Ahorro esperado total') && text.includes('proyectos e inversiones'), 'el tablero integra proyectos, objetivos e inversiones');
+  assert.equal(await page.locator('.family-report').count(), 1, 'el tablero muestra la caja de informe');
+  const reportText = await page.locator('.family-report').textContent();
+  assert(reportText.includes('Balance del mes') && reportText.includes('Tasa de ahorro'), 'el informe muestra el balance y la tasa de ahorro');
   assert.equal(errors.length, 0, errors.join('; '));
   console.log('✓ tareas, recordatorios y tablero sin errores de JavaScript');
   await context.close();
