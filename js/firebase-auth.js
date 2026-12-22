@@ -24,6 +24,14 @@
   let demoRequested = false;
   let generation = 0;
   let verifyMembership = null;
+  let membershipWatch = null;
+
+  function clearMembershipWatch() {
+    if (membershipWatch) {
+      try { membershipWatch(); } catch (error) { /* ya estaba cancelado */ }
+      membershipWatch = null;
+    }
+  }
 
   function renderApp() {
     if (typeof window.faminanzasRender === "function") window.faminanzasRender();
@@ -83,11 +91,12 @@
     }
 
     function showMember(user, member) {
-      const role = Access.normalizeRole(member.role);
-      if (!role || role === "demo") {
+      const role = member && Access.normalizeRole(member.role);
+      if (!member || member.active !== true || !role || role === "demo") {
+        clearMembershipWatch();
         memberSession = null;
         demoRequested = false;
-        showDemo(user, "Tu cuenta no tiene un rol disponible. Estás en la maqueta de ejemplo.");
+        showDemo(user, "Tu membresía no está activa o no tiene un rol disponible. Estás en la maqueta de ejemplo.");
         return;
       }
       const sessionUser = {
@@ -107,7 +116,43 @@
       updateButtons();
     }
 
+    function watchMembership(user, expectedGeneration) {
+      clearMembershipWatch();
+      if (expectedGeneration !== generation || !db) return;
+      const ref = db
+        .collection("families")
+        .doc(familyId)
+        .collection("members")
+        .doc(user.uid);
+      // Si el adaptador no ofrece onSnapshot, se conserva la verificación inicial.
+      if (typeof ref.onSnapshot !== "function") return;
+      membershipWatch = ref.onSnapshot(function (snapshot) {
+        if (expectedGeneration !== generation || !currentUser || currentUser.uid !== user.uid) return;
+        const member = snapshot.exists ? snapshot.data() || {} : null;
+        const role = member && Access.normalizeRole(member.role);
+        if (!member || member.active !== true || !role || role === "demo") {
+          clearMembershipWatch();
+          memberSession = null;
+          demoRequested = false;
+          showDemo(user, `Sesión activa: ${user.email} · Tu membresía ya no está habilitada; volviste a la maqueta.`);
+          return;
+        }
+        memberSession = { user, member };
+        if (demoRequested) {
+          showDemo(user, `Sesión activa: ${user.email} · Maqueta de ejemplo con datos ficticios.`);
+        } else {
+          showMember(user, member);
+        }
+      }, function () {
+        if (expectedGeneration !== generation) return;
+        clearMembershipWatch();
+        memberSession = null;
+        showDemo(user, `Sesión activa: ${user.email} · No pudimos verificar tu membresía; estás en la maqueta.`);
+      });
+    }
+
     verifyMembership = async function (user, expectedGeneration) {
+      clearMembershipWatch();
       status.textContent = "Verificando acceso a la familia...";
       try {
         if (!db) throw new Error("Firestore no está disponible");
@@ -120,7 +165,8 @@
         if (expectedGeneration !== generation) return;
 
         const member = snapshot.exists ? snapshot.data() || {} : null;
-        if (!member || member.active !== true) {
+        const role = member && Access.normalizeRole(member.role);
+        if (!member || member.active !== true || !role || role === "demo") {
           memberSession = null;
           showDemo(
             user,
@@ -129,6 +175,7 @@
           return;
         }
         memberSession = { user, member };
+        watchMembership(user, expectedGeneration);
         if (demoRequested) {
           showDemo(user, `Sesión activa: ${user.email} · Maqueta de ejemplo con datos ficticios.`);
         } else {
@@ -137,6 +184,7 @@
       } catch (error) {
         if (expectedGeneration !== generation) return;
         console.warn("No se pudo verificar la membresía; se muestra la maqueta:", error);
+        clearMembershipWatch();
         memberSession = null;
         showDemo(
           user,
@@ -167,9 +215,11 @@
       );
     });
 
-    memberBtn.addEventListener("click", function () {
-      if (!currentUser || !memberSession) return;
-      showMember(currentUser, memberSession.member);
+    memberBtn.addEventListener("click", async function () {
+      if (!currentUser) return;
+      const expectedGeneration = ++generation;
+      demoRequested = false;
+      await verifyMembership(currentUser, expectedGeneration);
     });
 
     logout.addEventListener("click", async function () {
@@ -188,6 +238,7 @@
 
   function authStateListener() {
     if (!auth) {
+      clearMembershipWatch();
       currentUser = null;
       window.faminanzasUser = { role: "demo", isDemo: true, familyId: null };
       const status = document.querySelector("#auth-status");
@@ -197,6 +248,7 @@
     }
 
     auth.onAuthStateChanged(async function (user) {
+      clearMembershipWatch();
       const expectedGeneration = ++generation;
       currentUser = user || null;
       memberSession = null;

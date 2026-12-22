@@ -1,20 +1,24 @@
 # Contabilidad (migrada de Finanzas_NZ)
 
-Módulo dentro de Faminanzas: `js/conta/*` + pestaña **Contabilidad** (editores y administradores). El lector ve el Tablero con datos reales.
+Módulos dentro de Faminanzas: `js/conta/*` + pestaña **Contabilidad** (editores y administradores), y `js/project-options.js` para Objetivos, Inversiones, Activos, Pasivos, Clientes, Proyectos, Tareas y Reglas. El lector consulta las vistas de la familia en solo lectura.
 
 ## Acceso, maqueta y roles
 
 - Sin sesión, con un usuario que no está en `families/{fid}/members/{uid}`, con `active != true` o si no se puede verificar la membresía, se muestra la maqueta con datos ficticios. No se cargan los datos operativos de la familia; la única lectura posible es la comprobación de la propia membresía.
-- Un miembro activo entra con los datos de su familia. Los roles canónicos son `reader`, `editor` y `admin`; también se aceptan `lector` y `administrador` al leer membresías existentes.
-- `reader`: Tablero real y, si `config/visibilidad.reuniones_lector` está activado, Reuniones en solo lectura.
-- `editor`: Tablero, Contabilidad operativa y Reuniones; puede registrar/editar datos operativos y minutas, pero no Ajustes, visibilidad, miembros ni el enlace de inversionistas en la navegación.
-- `admin`: todos los permisos de editor y la configuración sensible de la familia.
+- Un miembro activo entra con los datos de su familia. Los roles canónicos son `reader`, `editor` y `admin`; también se aceptan `lector` y `administrador` al leer membresías existentes. La membresía se revalida al volver desde la maqueta y se escucha en Firestore para revocar la sesión si se desactiva, borra o cambia de rol.
+- Las colecciones raíz legadas (`transacciones`, `ingresos`, `estados`, `presupuesto`, `config`) requieren perfil legado y membresía activa en la familia `nz`; sus escrituras además requieren el administrador legado y el administrador de `nz`. No hay acceso a esos datos solo por tener un correo verificado.
+- `reader`: Tablero real, Objetivos, Inversiones, Activos y Pasivos, Clientes, Proyectos, Tareas y Reglas en solo lectura; si `config/visibilidad.reuniones_lector` está activado, también Reuniones. No ve la pestaña operativa de Contabilidad ni puede escribir.
+- `editor`: Tablero, Contabilidad operativa y Reuniones; puede registrar/editar datos operativos y minutas. Objetivos, Inversiones y las demás vistas de `project-options.js` son de solo consulta para editores: solo `admin` los edita. No puede administrar Ajustes, visibilidad, miembros ni el enlace de inversionistas.
+- `admin`: todos los permisos de editor, la configuración sensible de la familia y la edición de las colecciones de objetivos, inversiones, activos, pasivos, clientes, proyectos, tareas y reglas.
+- Las vistas de `project-options.js` guardan un documento por elemento en `families/{fid}/{coleccion}/{id}`. Las colecciones son `objetivos`, `inversiones`, `activos`, `pasivos`, `clientes`, `proyectos`, `tareas` y `reglas`. Las reglas de Firestore permiten lectura a miembros activos y escritura únicamente a `admin`; los controles de la interfaz son una segunda barrera, no el único control de seguridad.
+- La maqueta conserva los arreglos locales de `index.html` y permite explorar sus controles sin enviar datos. Si una sesión real no puede cargar Firestore, muestra un error y no recurre a esos datos ficticios.
 - El identificador de familia usa `nz` de forma predeterminada y puede cambiarse con `window.FAMINANZAS_FAMILY_ID` antes de cargar `js/firebase-auth.js`.
 - La maqueta es una capa de presentación aislada: al cambiar de cuenta o de modo se desmontan los módulos reales y se invalidan las cargas asíncronas. Las reglas de `firestore.rules` siguen siendo la barrera de seguridad; publicar solo la interfaz no basta.
 
 ## Arquitectura
-- Datos: `families/{fid}/{transacciones,ingresos,estados,presupuesto,config}`; mismos formatos que Finanzas_NZ. Nuevos: `config/ajustes`, campos `_ts` y `borrado` (borrado lógico).
-- Montos siempre en USD; el selector ₡/US$ del shell solo cambia la vista. Tasa en `config/ajustes`.
+- Datos operativos: `families/{fid}/{transacciones,ingresos,estados,presupuesto,config}`; mismos formatos que Finanzas_NZ. Nuevos: `config/ajustes`, campos `_ts` y `borrado` (borrado lógico).
+- Datos de las vistas de la familia: `families/{fid}/{objetivos,inversiones,activos,pasivos,clientes,proyectos,tareas,reglas}`; cada documento conserva su `id` de Firestore y los campos del formulario.
+- Montos de Contabilidad siempre en USD; el selector ₡/US$ del shell solo cambia la vista. Tasa en `config/ajustes`. Los formularios de `project-options.js` conservan los montos en CRC, igual que la maqueta, y el selector solamente cambia su presentación.
 - Gráficos SVG propios (`charts.js`), sin Chart.js ni Tailwind. PDF BAC: pdf.js se carga bajo demanda desde cdnjs.
 - Coste gratuito: sincronización incremental (`where _ts > último`) + caché IndexedDB por familia/usuario (se borra al cerrar sesión); escrituras en lotes de 10.
 
@@ -33,7 +37,7 @@ Módulo dentro de Faminanzas: `js/conta/*` + pestaña **Contabilidad** (editores
 - Reglas y extracción real de PDF no probadas contra Firebase/pdf.js reales (sin emulador/red en el entorno de desarrollo).
 - Plan fijo a 2027; solo PDFs BAC; `upload.py --familia` no se portó.
 - Ids de transacciones con montos enteros pueden diferir entre Python y JS (`7500.0` vs `7500`).
-- Las demás vistas de Faminanzas siguen con datos de demostración.
+- Las vistas de `project-options.js` no migran automáticamente los datos ficticios de la maqueta: un administrador debe registrar los datos reales desde cada sección. Si la colección está vacía, se muestra un estado vacío, no una familia ficticia.
 
 ## Reuniones (minutas)
 - Código: `js/reuniones/` (módulo copiado de Gestión sin cambios + `faminanzas.js`, el adaptador). Datos: `families/{fid}/meetings`; nombres de proyecto en `config/proyectos`; personas sugeridas desde `config/ajustes.personas`.

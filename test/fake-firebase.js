@@ -25,7 +25,22 @@
       get: async () => { STATS.reads++; return snapDoc(path); },
       set: async (data, opt) => { STATS.writes++; if (opt && opt.mergeFields) { const cur = DB[path] || {}; const o = Object.assign({}, cur); opt.mergeFields.forEach(k => { if (k in data) o[k] = data[k]; }); DB[path] = clone(resolve(o)); } else if (opt && opt.merge) DB[path] = clone(resolve(data, DB[path])); else DB[path] = clone(resolve(data)); notify(); },
       update: async data => { STATS.writes++; if (DB[path] === undefined) throw Object.assign(new Error('No document to update'), { code: 'not-found' }); const o = clone(DB[path]); for (const [k, v] of Object.entries(data)) setPath(o, k, v); DB[path] = o; notify(); },
-      delete: async () => { STATS.writes++; delete DB[path]; notify(); }
+      delete: async () => { STATS.writes++; delete DB[path]; notify(); },
+      onSnapshot: (cb, err) => {
+        let active = true;
+        const emit = () => {
+          if (!active) return;
+          try { cb(snapDoc(path)); } catch (error) { if (err) err(error); else throw error; }
+        };
+        const watcher = () => emit();
+        watchers.push(watcher);
+        setTimeout(emit, 0);
+        return () => {
+          active = false;
+          const index = watchers.indexOf(watcher);
+          if (index >= 0) watchers.splice(index, 1);
+        };
+      }
     };
   }
   function colRef(path, filters, order) {

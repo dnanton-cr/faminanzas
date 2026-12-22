@@ -1,7 +1,8 @@
 rules_version = '2';
 
-// Reglas legadas (usuarios/{correo} + colecciones planas): se mantienen mientras
-// Finanzas_NZ siga en uso. Reglas nuevas: families/{fid}/... por uid de miembro.
+// Reglas legadas (usuarios/{correo} + colecciones planas): compatibilidad limitada
+// a la familia nz con membresía activa y administrador de familia. Reglas nuevas:
+// families/{fid}/... por uid de miembro.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -42,19 +43,8 @@ service cloud.firestore {
       return col in ['transacciones', 'ingresos', 'estados', 'presupuesto', 'config'];
     }
 
-    match /usuarios/{id} {
-      allow read: if autenticado() && (correo() == id || esAdminLegadoCheck());
-      allow create, update: if esAdmin() && esDocBasicoValido(request.resource.data);
-      allow delete: if esAdmin();
-    }
-
-    match /{col}/{id} {
-      allow read: if esColeccionLegada(col) && perfilExiste();
-      allow create, update: if esColeccionLegada(col)
-                            && esAdmin()
-                            && esDocBasicoValido(request.resource.data);
-      allow delete: if esColeccionLegada(col) && esAdmin();
-    }
+    // Los matches legados se declaran después de las funciones de familia para
+    // exigir también una membresía activa; no hay acceso anónimo a datos raíz.
 
     // ---------- FAMINANZAS (por familia) ----------
     function miembroRef(fid) {
@@ -87,8 +77,29 @@ service cloud.firestore {
     function esEditorFamilia(fid) {
       return autenticado() && esEditorFamiliaCheck(fid);
     }
+
+    // Compatibilidad legada solo para la familia predeterminada nz y con los
+    // mismos límites de membresía y administrador que las rutas nuevas.
+    match /usuarios/{id} {
+      allow read: if esMiembroActivo('nz') && (correo() == id || (esAdmin() && esAdminFamilia('nz')));
+      allow create, update: if esAdmin() && esAdminFamilia('nz')
+                            && esDocBasicoValido(request.resource.data);
+      allow delete: if esAdmin() && esAdminFamilia('nz');
+    }
+
+    match /{col}/{id} {
+      allow read: if esColeccionLegada(col) && perfilExiste() && esMiembroActivo('nz');
+      allow create, update: if esColeccionLegada(col)
+                            && esAdmin() && esAdminFamilia('nz')
+                            && esDocBasicoValido(request.resource.data);
+      allow delete: if esColeccionLegada(col) && esAdmin() && esAdminFamilia('nz');
+    }
+
     function esColeccionConta(col) {
       return col in ['transacciones', 'ingresos', 'estados', 'presupuesto', 'config'];
+    }
+    function esColeccionProyecto(col) {
+      return col in ['objetivos', 'inversiones', 'activos', 'pasivos', 'clientes', 'proyectos', 'tareas', 'reglas'];
     }
     function esConfigOperativa(id) {
       // Ajustes, visibilidad y proyectos son administración; estos documentos son datos operativos.
@@ -157,6 +168,16 @@ service cloud.firestore {
                     && esDocContaValido(request.resource.data)
                     && tsValidoEnUpdate(request.resource.data);
       allow delete: if puedeEscribirConta(familyId, col, id);
+    }
+
+    // Objetivos, inversiones, activos, clientes, proyectos, tareas y reglas:
+    // cualquier miembro activo puede consultarlos; solo el admin de la familia los escribe.
+    // No se usan los datos ficticios de index.html como respaldo cuando falla una lectura.
+    match /families/{familyId}/{col}/{id} {
+      allow read: if esColeccionProyecto(col) && esMiembroActivo(familyId);
+      allow create, update: if esColeccionProyecto(col) && esAdminFamilia(familyId)
+                            && esDocBasicoValido(request.resource.data);
+      allow delete: if esColeccionProyecto(col) && esAdminFamilia(familyId);
     }
 
     // Reuniones (minutas): las leen los editores y administradores activos y, si la familia lo permite
