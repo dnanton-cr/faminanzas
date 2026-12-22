@@ -344,6 +344,13 @@ var categoryOf=function(item){var P=projectApi();if(P)return P.categoryOf(item);
 var nameOf=function(item){var P=projectApi();if(P)return P.nameOf(item);return String(valueOf(item,['n','name','nombre','title'],'')|| '')};
 var notesOf=function(item){var P=projectApi();if(P)return P.notesOf(item);return String(valueOf(item,['notes','comentario','comment','notas'],'')|| '')};
 var logsOf=function(item){var P=projectApi();if(P)return P.logsOf(item);var logs=valueOf(item,['logs','mantenimientos','maintenance'],[]);return Array.isArray(logs)?logs:[]};
+var acquisitionDateOf=function(item){var P=projectApi();if(P)return P.acquisitionDateOf(item);return String(valueOf(item,['acquisitionDate','fechaAdquisicion','fecha_adquisicion','adquisicion','adquisicionFecha','dateAcquired','adquisitionDate'],'')|| '')};
+var locationOf=function(item){var P=projectApi();if(P)return P.locationOf(item);return String(valueOf(item,['location','ubicacion','ubicacionActivo','place'],'')|| '')};
+var assetNumberOf=function(item){var P=projectApi();if(P)return P.assetNumberOf(item);return String(valueOf(item,['assetNumber','numeroActivo','numero_de_activo','assetId','reference'],'')|| '')};
+var barcodeOf=function(item){var P=projectApi();if(P)return P.barcodeOf(item);return String(valueOf(item,['barcode','codigoBarras','barCode','codigo_barras','bar_code'],'')|| '')};
+var qrOf=function(item){var P=projectApi();if(P)return P.qrOf(item);return String(valueOf(item,['qr','qrCode','codigoQR','codigo_qr','qr_code'],'')|| '')};
+var usefulLifeOf=function(item){var P=projectApi();if(P)return P.usefulLifeOf(item);return Number(valueOf(item,['usefulLife','vidaUtil','vida_util','usefulLifeYears','lifeYears'],0))||0};
+var depreciationOf=function(item){var P=projectApi();return P?P.depreciationOf(item):{calculable:false}};
 var toCRC=function(value,currency){var P=projectApi();if(P)return P.toCRC(value,currency,RATE);var n=Number(value)||0;return currencyOf(currency)==='USD'?n*RATE:n};
 var logCurrency=function(log,asset){var P=projectApi();if(P)return P.logCurrency(log,asset);return currencyOf(valueOf(log,['currency','cur','moneda'],currencyOf(asset)))};
 var assetCostCRC=function(a){return toCRC(valueOf(a,['cost','costo'],0),currencyOf(a))};
@@ -354,6 +361,22 @@ var maintenanceCostCRC=function(log,asset){return toCRC(valueOf(log,['cost','cos
 var maintenanceTotalCRC=function(asset){return sum(logsOf(asset),function(log){return maintenanceCostCRC(log,asset)})};
 var totalLiabPayments=function(){return sum(LIAB,liabPaymentCRC)};
 var dateLabel=function(value){if(!value)return '';var p=String(value).split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:String(value)};
+var recordMeta=function(item){
+ var parts=[],location=locationOf(item),number=assetNumberOf(item),barcode=barcodeOf(item),qr=qrOf(item);
+ if(location)parts.push('Ubicación: '+esc(location));
+ if(number)parts.push('N.º activo: '+esc(number));
+ if(barcode)parts.push('Barras: '+esc(barcode));
+ if(qr)parts.push('QR: '+esc(qr));
+ return parts.length?'<div class="note" style="margin-top:4px">'+parts.join(' · ')+'</div>':'';
+};
+var acquisitionMeta=function(item){var date=acquisitionDateOf(item);return date?'<div class="note" style="margin-top:4px">Adquisición: '+esc(dateLabel(date))+'</div>':''};
+var depreciationMeta=function(asset){
+ var date=acquisitionDateOf(asset),life=usefulLifeOf(asset),dep=depreciationOf(asset);
+ if(!date&&!life)return '';
+ if(!dep.calculable)return '<div class="note" style="margin-top:4px">Completa costo, fecha de adquisición y vida útil para estimar la depreciación.</div>';
+ var cur=currencyOf(asset);
+ return '<div class="note" style="margin-top:4px">Depreciación lineal estimada: '+moneyItem(dep.accumulated,cur)+' · Valor en libros: '+moneyItem(dep.bookValue,cur)+' · Vida útil: '+esc(dep.usefulLife)+' años</div>';
+};
 
 var assetRows=function(){var portfolio=INV.length?[{n:'Portafolio de inversiones',cat:'Inversiones',cost:invCost(),val:invVal(),currency:'CRC',virtual:true}]:[];return ASSETS.concat(portfolio)};
 var totalA=function(){return sum(assetRows(),assetValueCRC)};
@@ -562,26 +585,28 @@ function vActivos(){
   }
   return '<article class="card ct asset-card"><div class="gh"><div><h3>'+esc(nameOf(a))+'</h3><div class="note">'+chip(cat,'')+(details?' · '+esc(details):'')+'</div></div><span class="n">'+moneyItem(value,cur)+'</span></div>'+
    (notes?'<p class="note" style="margin-top:8px">'+esc(notes)+'</p>':'')+
+   acquisitionMeta(a)+recordMeta(a)+(virtual?'':depreciationMeta(a))+
    '<div class="stack" style="margin-top:8px"><span class="note">Costo: '+moneyItem(cost,cur)+'</span><span class="note">Variación: '+(Math.abs(variation)<.0005?'0%':spc(variation))+'</span>'+(virtual?'':'<span class="note">Mantenimiento: '+money(maintenanceTotalCRC(a))+'</span>')+'</div>'+actions+history+'</article>';
  }).join('');
  var lr=LIAB.map(function(l){
   var cur=currencyOf(l),cat=categoryOf(l)||'Sin categoría',notes=notesOf(l),payDay=valueOf(l,['payDay'],'');
-  return '<tr><td>'+esc(nameOf(l))+'<div class="note">'+esc(cat)+(notes?'<br>'+esc(notes):'')+'</div></td><td class="n">'+moneyItem(valueOf(l,['bal','balance','saldo'],0),cur)+'</td><td class="n">'+moneyItem(valueOf(l,['pay','payment','cuota'],0),cur)+'</td><td>'+esc(valueOf(l,['end','termina'],''))+(payDay?' · día '+esc(payDay):'')+(canLiab?'<div class="stack" style="margin-top:4px"><button type="button" class="btn sm" data-project-action="edit" data-section="pasivos" data-id="'+esc(l.id)+'">Editar</button></div>':'')+'</td></tr>';
+  return '<tr><td>'+esc(nameOf(l))+'<div class="note">'+esc(cat)+(notes?'<br>'+esc(notes):'')+'</div>'+acquisitionMeta(l)+recordMeta(l)+'</td><td class="n">'+moneyItem(valueOf(l,['bal','balance','saldo'],0),cur)+'</td><td class="n">'+moneyItem(valueOf(l,['pay','payment','cuota'],0),cur)+'</td><td>'+esc(valueOf(l,['end','termina'],''))+(payDay?' · día '+esc(payDay):'')+(canLiab?'<div class="stack" style="margin-top:4px"><button type="button" class="btn sm" data-project-action="edit" data-section="pasivos" data-id="'+esc(l.id)+'">Editar</button></div>':'')+'</td></tr>';
  }).join('');
  var cats=Object.create(null);A.forEach(function(a){var k=categoryOf(a)||'Sin categoría';cats[k]=(cats[k]||0)+assetValueCRC(a)});
  var keys=Object.keys(cats).sort(function(a,b){return cats[b]-cats[a]});
  var stack=ta>0?'<div style="display:flex;height:14px;border-radius:99px;overflow:hidden;gap:2px">'+keys.map(function(k,i){return '<i title="'+esc(k)+'" style="width:'+(cats[k]/ta*100).toFixed(2)+'%;background:var(--c'+(i%5+1)+')"></i>'}).join('')+'</div><div class="legend">'+keys.map(function(k,i){return '<span><i style="background:var(--c'+(i%5+1)+')"></i>'+esc(k)+' '+pc(cats[k]/ta,0)+'</span>'}).join('')+'</div>':'<p class="note">No hay valor de activos para graficar.</p>';
  var report=Object.create(null);
- function bucket(k){if(!report[k])report[k]={assets:0,liabilities:0,maintenance:0};return report[k]}
- A.forEach(function(a){var b=bucket(categoryOf(a)||'Sin categoría');b.assets+=assetValueCRC(a);b.maintenance+=maintenanceTotalCRC(a)});
+ function bucket(k){if(!report[k])report[k]={assets:0,liabilities:0,maintenance:0,depreciation:0};return report[k]}
+ A.forEach(function(a){var b=bucket(categoryOf(a)||'Sin categoría'),dep=depreciationOf(a);b.assets+=assetValueCRC(a);b.maintenance+=maintenanceTotalCRC(a);if(dep.calculable)b.depreciation+=toCRC(dep.accumulated,currencyOf(a))});
  LIAB.forEach(function(l){bucket(categoryOf(l)||'Sin categoría').liabilities+=liabBalanceCRC(l)});
  var reportKeys=Object.keys(report).sort(function(a,b){return report[b].assets-report[a].assets||a.localeCompare(b)});
- var reportRows=reportKeys.map(function(k){var r=report[k];return '<tr><td>'+esc(k)+'</td><td class="n">'+money(r.assets)+'</td><td class="n">'+money(r.liabilities)+'</td><td class="n">'+money(r.maintenance)+'</td><td class="n">'+money(r.assets-r.liabilities)+'</td></tr>'}).join('');
+ var reportRows=reportKeys.map(function(k){var r=report[k];return '<tr><td>'+esc(k)+'</td><td class="n">'+money(r.assets)+'</td><td class="n">'+money(r.liabilities)+'</td><td class="n">'+money(r.maintenance)+'</td><td class="n">'+money(r.depreciation)+'</td><td class="n">'+money(r.assets-r.liabilities)+'</td></tr>'}).join('');
  var pas='<section class="card"><h2>Pasivos</h2>'+(LIAB.length?'<div class="scroll"><table class="tbl"><thead><tr><th>Deuda</th><th class="n">Saldo</th><th class="n">Cuota</th><th>Termina / pago</th></tr></thead><tbody>'+lr+'</tbody><tfoot><tr><td>Total</td><td class="n">'+money(tl)+'</td><td class="n">'+money(totalLiabPayments())+'</td><td></td></tr></tfoot></table></div>':'<p class="note">Registra las deudas con su saldo, cuota, moneda y comentario.</p>')+'</section>';
  return tools+'<section class="kpis">'+kpi('Activos',moneyC(ta),'A valor de mercado')+kpi('Pasivos',moneyC(tl),'Cuota mensual total: '+moneyC(totalLiabPayments()))+kpi('Patrimonio neto',moneyC(n),'Deuda sobre activos: '+pc(ta?tl/ta:0,0),'good')+'</section>'+
  '<section class="card"><h2>De qué está hecho el patrimonio</h2>'+stack+'</section>'+
  '<section class="sec"><h2>Activos y mantenimiento</h2>'+(assetCards?'<div class="cards-c">'+assetCards+'</div>':'<p class="note">No hay activos registrados.</p>')+'</section>'+pas+
- '<section class="card"><h2>Reporte por categoría</h2>'+(reportRows?'<div class="scroll"><table class="tbl"><thead><tr><th>Categoría</th><th class="n">Activos</th><th class="n">Pasivos</th><th class="n">Mantenimiento</th><th class="n">Neto</th></tr></thead><tbody>'+reportRows+'</tbody></table></div>':'<p class="note">Agrega categorías a los registros para generar este reporte.</p>')+'</section>'+
+ '<section class="card"><h2>Reporte por categoría</h2>'+(reportRows?'<div class="scroll"><table class="tbl"><thead><tr><th>Categoría</th><th class="n">Activos</th><th class="n">Pasivos</th><th class="n">Mantenimiento</th><th class="n">Depreciación est.</th><th class="n">Neto</th></tr></thead><tbody>'+reportRows+'</tbody></table></div>':'<p class="note">Agrega categorías a los registros para generar este reporte.</p>')+'</section>'+
+ '<p class="note">La depreciación es una estimación lineal sin valor residual, basada en costo, fecha de adquisición y vida útil; no modifica el valor de mercado registrado.</p>'+
  '<p class="note">Cada registro conserva su moneda original. Los totales y el reporte se convierten a '+(S.cur==='USD'?'dólares':'colones')+' usando ₡'+nf.format(RATE)+' por US$1.</p>';
 }
 function vClientes(){

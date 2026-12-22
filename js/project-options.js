@@ -22,6 +22,16 @@
   const CURRENCIES = [["CRC", "₡ Colones"], ["USD", "US$ Dólares"]];
   const ASSET_CATEGORIES = ["Inmuebles", "Vehículos", "Inmueble", "Vehículo", "Casa", "Lote", "Negocio", "Liquidez", "Efectivo y cuentas", "Inversiones", "Bicicleta", "Electrodoméstico", "Otro"];
   const LIABILITY_CATEGORIES = ["Hipoteca", "Préstamo", "Tarjeta de crédito", "Otros"];
+  const RECORD_DATE_LOCATION_FIELDS = [
+    { key: "acquisitionDate", aliases: ["fechaAdquisicion", "fecha_adquisicion", "adquisicion", "adquisicionFecha", "dateAcquired", "adquisitionDate"], label: "Fecha de adquisición", type: "date" },
+    { key: "location", aliases: ["ubicacion", "ubicacionActivo", "place"], label: "Ubicación", type: "text" }
+  ];
+  const RECORD_ID_FIELDS = [
+    { key: "assetNumber", aliases: ["numeroActivo", "numero_de_activo", "assetId", "reference"], label: "Número de activo / referencia", type: "text" },
+    { key: "barcode", aliases: ["codigoBarras", "barCode", "codigo_barras", "bar_code"], label: "Código de barras", type: "text" },
+    { key: "qr", aliases: ["qrCode", "codigoQR", "codigo_qr", "qr_code"], label: "Código QR", type: "text" }
+  ];
+  const USEFUL_LIFE_FIELD = { key: "usefulLife", aliases: ["vidaUtil", "vida_util", "usefulLifeYears", "lifeYears"], label: "Vida útil (años, para depreciación)", type: "number" };
   const owns = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
   // Los documentos heredados de Faminanzas usan n/cat/val/bal; Gestion usa
@@ -54,6 +64,66 @@
 
   function notesOf(item) {
     return String(firstValue(item, ["notes", "comentario", "comment", "notas"], "") || "");
+  }
+
+  function textField(item, keys) {
+    const value = firstValue(item, keys, "");
+    return String(value == null ? "" : value).trim();
+  }
+
+  function acquisitionDateOf(item) {
+    return textField(item, ["acquisitionDate", "fechaAdquisicion", "fecha_adquisicion", "adquisicion", "adquisicionFecha", "dateAcquired", "adquisitionDate"]);
+  }
+
+  function locationOf(item) {
+    return textField(item, ["location", "ubicacion", "ubicacionActivo", "place"]);
+  }
+
+  function assetNumberOf(item) {
+    return textField(item, ["assetNumber", "numeroActivo", "numero_de_activo", "assetId", "reference"]);
+  }
+
+  function barcodeOf(item) {
+    return textField(item, ["barcode", "codigoBarras", "barCode", "codigo_barras", "bar_code"]);
+  }
+
+  function qrOf(item) {
+    return textField(item, ["qr", "qrCode", "codigoQR", "codigo_qr", "qr_code"]);
+  }
+
+  function usefulLifeOf(item) {
+    return numberOf(firstValue(item, ["usefulLife", "vidaUtil", "vida_util", "usefulLifeYears", "lifeYears"], 0));
+  }
+
+  function dateObject(value) {
+    if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : new Date(value.getTime());
+    const text = String(value || "").trim();
+    if (!text) return null;
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+    if (match) {
+      const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+      const date = new Date(year, month - 1, day);
+      if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+      return date;
+    }
+    const parsed = new Date(text);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+
+  // Estimación lineal simple, sin valor residual. Los importes se devuelven
+  // en la misma moneda del costo; la vista se encarga de convertirlos.
+  function depreciationOf(item, asOf) {
+    const acquisition = dateObject(acquisitionDateOf(item));
+    const end = dateObject(asOf === undefined ? new Date() : asOf);
+    const life = usefulLifeOf(item);
+    const cost = numberOf(firstValue(item, ["cost", "costo"], 0));
+    if (!acquisition || !end || life <= 0 || cost <= 0) {
+      return { calculable: false, accumulated: 0, annual: 0, bookValue: null, elapsedYears: 0, usefulLife: life };
+    }
+    const elapsedYears = Math.max(0, (end.getTime() - acquisition.getTime()) / 86400000 / 365.25);
+    const annual = cost / life;
+    const accumulated = Math.min(cost, annual * Math.min(elapsedYears, life));
+    return { calculable: true, accumulated, annual, bookValue: Math.max(0, cost - accumulated), elapsedYears, usefulLife: life };
   }
 
   function logsOf(item) {
@@ -142,14 +212,19 @@
       { key: "n", aliases: ["name", "nombre"], label: "Activo", type: "text", required: true },
       { key: "cat", aliases: ["category", "categoria"], label: "Categoría", type: "category", list: "asset-category-options", default: "", placeholder: "Elige o escribe una categoría" },
       { key: "details", aliases: ["detalles"], label: "Datos (placa, modelo, año, ubicación…)", type: "text" },
+      ...RECORD_DATE_LOCATION_FIELDS,
       { key: "cost", aliases: ["costo"], label: "Costo de compra", type: "number", default: 0 },
       { key: "val", aliases: ["value", "valor"], label: "Valor de mercado actual", type: "number", default: 0 },
+      USEFUL_LIFE_FIELD,
+      ...RECORD_ID_FIELDS,
       { key: "currency", aliases: ["cur", "moneda"], label: "Moneda del costo y del valor", type: "select", options: CURRENCIES, default: "CRC" },
       { key: "notes", aliases: ["comentario", "comment", "notas"], label: "Comentario", type: "textarea" }
     ],
     pasivos: [
       { key: "n", aliases: ["name", "nombre"], label: "Deuda", type: "text", required: true },
       { key: "cat", aliases: ["category", "categoria"], label: "Categoría", type: "category", list: "liability-category-options", default: "", placeholder: "Elige o escribe una categoría" },
+      ...RECORD_DATE_LOCATION_FIELDS,
+      ...RECORD_ID_FIELDS,
       { key: "bal", aliases: ["balance", "saldo"], label: "Saldo pendiente", type: "number", default: 0 },
       { key: "pay", aliases: ["payment", "cuota"], label: "Cuota mensual", type: "number", default: 0 },
       { key: "currency", aliases: ["cur", "moneda"], label: "Moneda del saldo y de la cuota", type: "select", options: CURRENCIES, default: "CRC" },
@@ -746,6 +821,7 @@
     status: () => mode, error: () => loadError, statusHTML, managerButton,
     openManager, openForm, openMaintenance,
     firstValue, currencyOf, normalizeCurrency, categoryOf, nameOf, notesOf, logsOf,
+    acquisitionDateOf, locationOf, assetNumberOf, barcodeOf, qrOf, usefulLifeOf, depreciationOf,
     numberOf, toCRC, fromCRC, convert, logCurrency, categoryOptions
   };
 });
