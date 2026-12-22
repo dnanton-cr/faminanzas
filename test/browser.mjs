@@ -202,6 +202,15 @@ try {
   await rp.page.click('[data-mt-act="save"]'); await rp.page.waitForTimeout(400);
   const guardada = await rp.page.evaluate(() => Object.entries(window.__DB).find(([k, v]) => k.startsWith('families/nz/meetings/') && v.title === 'Reunión creada en la prueba'));
   ok(guardada && guardada[1].body.includes('tarea nueva') && guardada[1].createdBy, 'reunión nueva guardada en families/nz/meetings con autor');
+  await rp.page.click('[data-mt-act="back"]'); await rp.page.waitForSelector('[data-mt-act="new"]');
+  await rp.page.click('[data-mt-act="new"]'); await rp.page.waitForSelector('.mt-title');
+  await rp.page.fill('.mt-title', 'Reunión con proyecto externo');
+  await rp.page.fill('[data-mt-d="external-project"]', 'Cliente externo SA');
+  await rp.page.press('[data-mt-d="external-project"]', 'Enter');
+  await rp.page.fill('.mt-ta', ':::resumen\nReferencia externa\n:::');
+  await rp.page.click('[data-mt-act="save"]'); await rp.page.waitForTimeout(400);
+  const externalMeeting = await rp.page.evaluate(() => Object.entries(window.__DB).find(([k, v]) => k.startsWith('families/nz/meetings/') && v.title === 'Reunión con proyecto externo'));
+  ok(externalMeeting && externalMeeting[1].projectIds.includes('Cliente externo SA'), 'la reunión guarda una referencia a un proyecto externo');
   await rp.page.fill('.mt-ta', ':::resumen\nSe acordó algo\n:::\n\n- [ ] tarea nueva\n- texto sin guardar');
   await rp.page.evaluate(() => window.faminanzasRender());
   ok((await rp.page.inputValue('.mt-ta')).includes('texto sin guardar'), 'un nuevo render de la página no borra lo que se está escribiendo');

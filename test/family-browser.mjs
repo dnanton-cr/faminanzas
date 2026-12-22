@@ -39,6 +39,10 @@ try {
   await page.waitForFunction(() => document.querySelector('#title').textContent === 'Personas de la familia');
   let text = await page.locator('#view').innerText();
   assert(text.includes('Andrea') && text.includes('Luis'), 'el catálogo muestra las personas de la familia');
+  assert(text.includes('Persona externa') && text.includes('Marcela Quirós'), 'el catálogo admite personas externas con contacto');
+  await page.click('[data-project-action="edit"][data-section="personas"][data-id="A"]');
+  assert.equal(await page.inputValue('#project-item-form [name="memberUid"]'), 'member-a', 'la persona familia queda vinculada a su miembro');
+  await page.click('#project-item-form [data-project-action="close"]');
   await page.click('[data-project-action="manage"][data-section="personas"]');
   await page.click('[data-project-action="new"][data-section="personas"]');
   await page.fill('#project-item-form [name="n"]', 'Persona de prueba');
@@ -60,6 +64,9 @@ try {
   await page.click('#project-item-form [data-project-action="manage"][data-section="personas"]');
   await page.click('[data-project-action="new"][data-section="personas"]');
   await page.fill('#project-item-form [name="n"]', 'Persona rápida');
+  await page.fill('#project-item-form [name="email"]', 'rapida@example.com');
+  await page.fill('#project-item-form [name="phone"]', '8888-1111');
+  await page.fill('#project-item-form [name="location"]', 'Heredia');
   await page.click('#project-item-form button[type="submit"]');
   await page.waitForFunction(() => {
     const form = document.querySelector('#project-item-form');
@@ -67,6 +74,9 @@ try {
   });
   const quickPersonId = await page.evaluate(() => FaminanzasProjects.items('personas').find(person => person.n === 'Persona rápida').id);
   assert(quickPersonId, 'la alta rápida devuelve el formulario con la persona nueva disponible');
+  const quickPerson = await page.evaluate(() => FaminanzasProjects.items('personas').find(person => person.n === 'Persona rápida'));
+  assert.equal(quickPerson.email, 'rapida@example.com');
+  assert.equal(quickPerson.kind, 'external');
   await page.check('#project-item-form input[name="who"][value="A"]');
   await page.check('#project-item-form input[name="who"][value="' + newPersonId + '"]');
   await page.check('#project-item-form input[name="who"][value="' + quickPersonId + '"]');
@@ -88,14 +98,75 @@ try {
   await page.click('#project-item-form [data-project-action="close"]');
   console.log('✓ trazabilidad y creación de objetivos desde un proyecto');
 
+  await page.click('a[href="#inversiones"]');
+  await page.waitForFunction(() => document.querySelector('#title').textContent === 'Inversiones');
+  text = await page.locator('#view').innerText();
+  const investmentText = text.toLowerCase();
+  assert(investmentText.includes('tasa neta') && investmentText.includes('rend. anual') && investmentText.includes('adquisición:'), 'las inversiones muestran fechas, tasa y rentabilidad');
+  await page.click('[data-project-action="manage"][data-section="inversiones"]');
+  await page.click('[data-project-action="new"][data-section="inversiones"]');
+  await page.fill('#project-item-form [name="n"]', 'Inversión de prueba');
+  await page.fill('#project-item-form [name="cost"]', '1000');
+  await page.fill('#project-item-form [name="val"]', '1100');
+  await page.fill('#project-item-form [name="acquisitionDate"]', '2024-01-01');
+  await page.fill('#project-item-form [name="maturityDate"]', '2026-12-31');
+  await page.fill('#project-item-form [name="interestRate"]', '12');
+  await page.fill('#project-item-form [name="notes"]', 'Comentario de prueba');
+  await page.click('#project-item-form button[type="submit"]');
+  await page.waitForFunction(() => FaminanzasProjects.items('inversiones').some(item => item.n === 'Inversión de prueba'));
+  const investment = await page.evaluate(() => FaminanzasProjects.items('inversiones').find(item => item.n === 'Inversión de prueba'));
+  assert.equal(investment.interestRate, 12);
+  assert.equal(investment.maturityDate, '2026-12-31');
+  assert.equal(investment.notes, 'Comentario de prueba');
+  const returnTotal = await page.evaluate(() => FaminanzasProjects.investmentReturnOf(FaminanzasProjects.items('inversiones').find(item => item.n === 'Inversión de prueba'), '2025-01-01').total);
+  assert(Math.abs(returnTotal - 0.1) < 0.0001, 'la rentabilidad se calcula desde costo y valor');
+  console.log('✓ inversiones con fechas, tasa, comentarios y rentabilidad');
+
+  await page.click('a[href="#clientes"]');
+  await page.waitForFunction(() => document.querySelector('#title').textContent === 'Clientes y contactos');
+  text = await page.locator('#view').innerText();
+  assert(text.includes('Fechas memorables') && text.includes('karla@example.com'), 'clientes muestra la base de contactos');
+  await page.click('[data-project-action="manage"][data-section="clientes"]');
+  await page.click('[data-project-action="new"][data-section="clientes"]');
+  await page.fill('#project-item-form [name="n"]', 'Cliente externo de prueba');
+  await page.selectOption('#project-item-form [name="projectId"]', 'proyectos-2');
+  await page.selectOption('#project-item-form [name="who"]', 'X');
+  await page.fill('#project-item-form [name="email"]', 'cliente@example.com');
+  await page.fill('#project-item-form [name="phone"]', '8888-2222');
+  await page.fill('#project-item-form [name="location"]', 'Cartago');
+  await page.fill('#project-item-form [name="memorableDates"]', '2027-04-01 · Reunión');
+  await page.click('#project-item-form button[type="submit"]');
+  await page.waitForFunction(() => FaminanzasProjects.items('clientes').some(item => item.n === 'Cliente externo de prueba'));
+  const client = await page.evaluate(() => FaminanzasProjects.items('clientes').find(item => item.n === 'Cliente externo de prueba'));
+  assert.equal(client.projectId, 'proyectos-2');
+  assert.equal(client.who, 'X');
+  assert.equal(client.memberUid, '', 'una persona externa no se marca como miembro');
+  assert.equal(client.email, 'cliente@example.com');
+  assert.equal(client.memorableDates, '2027-04-01 · Reunión');
+  console.log('✓ clientes con proyecto, contacto, fechas y responsable externo');
+
   await page.click('a[href="#tareas"]');
   await page.waitForFunction(() => document.querySelector('#title').textContent === 'Tareas y automatización');
   text = await page.locator('#view').innerText();
   assert(text.includes('Proyecto: Pastelería de Andrea') && text.includes('Recordatorio: 17 dic'), 'las tareas muestran proyecto y recordatorio');
+  const externalTask = await page.evaluate(() => FaminanzasProjects.items('tareas').find(task => task.t === 'Preparar documentos para la contadora'));
+  assert.equal(externalTask.who, 'X', 'una tarea puede asignarse a una persona externa');
+  await page.evaluate(async () => {
+    const task = FaminanzasProjects.items('tareas').find(item => item.t === 'Preparar documentos para la contadora');
+    await FaminanzasProjects.saveItem('tareas', Object.assign({}, task, { who: 'X' }));
+  });
+  const savedExternal = await page.evaluate(() => FaminanzasProjects.items('tareas').find(task => task.t === 'Preparar documentos para la contadora'));
+  assert.equal(savedExternal.memberUid, '', 'la tarea externa no hereda un miembro');
+  await page.evaluate(async () => {
+    const task = FaminanzasProjects.items('tareas')[0];
+    await FaminanzasProjects.saveItem('tareas', Object.assign({}, task, { who: 'A' }));
+  });
+  const familyTask = await page.evaluate(() => FaminanzasProjects.items('tareas')[0]);
+  assert.equal(familyTask.memberUid, 'member-a', 'la tarea familiar deriva el miembro vinculado');
   await page.click('a[href="#tablero"]');
   await page.waitForFunction(() => document.querySelector('#title').textContent === 'Resultados de la familia');
   text = await page.locator('#view').innerText();
-  assert(text.includes('Patrimonio neto, últimos 12 meses') && text.includes('Ahorro esperado total'), 'el tablero integra los proyectos en la serie y el resumen');
+  assert(text.includes('Patrimonio neto, últimos 12 meses') && text.includes('Ahorro esperado total') && text.includes('proyectos e inversiones'), 'el tablero integra proyectos, objetivos e inversiones');
   assert.equal(errors.length, 0, errors.join('; '));
   console.log('✓ tareas, recordatorios y tablero sin errores de JavaScript');
   await context.close();

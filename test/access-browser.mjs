@@ -37,12 +37,12 @@ function seed(kind) {
     DB['families/nz/pasivos/deuda-real']={n:'DEUDA_REAL_SECRETO',bal:50,pay:5,end:'2030'};
     DB['families/nz/clientes/cliente-real']={n:'CLIENTE_REAL_SECRETO',rel:'Cliente',tipo:'Clientes',proj:'Proyecto real',etapa:'Activa',next:'Contactar',date:'01 ene',who:'Ana'};
     DB['families/nz/proyectos/proyecto-real']={n:'PROYECTO_REAL_SECRETO',t:'Negocio',inv:100,ing:20,v0:100,v1:150,st:'Operando',team:['A'],next:'Seguir'};
-    DB['families/nz/tareas/tarea-real']={t:'TAREA_REAL_SECRETO',who:'Ana',due:'01 ene',done:false};
+    DB['families/nz/tareas/tarea-real']={t:'TAREA_REAL_SECRETO',who:'A',memberUid:'u1',due:'01 ene',done:false};
     DB['families/nz/tareas/tarea-proto']={t:'TAREA_PROTO',who:'__proto__',due:'02 ene',done:false};
     DB['families/nz/clientes/cliente-proto']={n:'CLIENTE_PROTO',rel:'Cliente',tipo:'Clientes',proj:'Proyecto real',etapa:'__proto__',next:'Contactar',date:'01 ene',who:'__proto__'};
     DB['families/nz/activos/activo-proto']={n:'ACTIVO_PROTO',cat:'__proto__',cost:10,val:20};
     DB['families/nz/reglas/regla-real']={n:'REGLA_REAL_SECRETO',d:'Descripción real',last:'Hoy',on:true};
-    DB['families/nz/personas/persona-real']={code:'A',n:'PERSONA_REAL_SECRETO',r:'Mamá'};
+    DB['families/nz/personas/persona-real']={code:'A',n:'PERSONA_REAL_SECRETO',r:'Mamá',memberUid:'u1',kind:'member'};
   })();`;
 }
 
@@ -108,6 +108,9 @@ try {
     await page.click('a[href="#personas"]');
     await page.waitForFunction(() => document.querySelector('#title').textContent === 'Personas de la familia');
     assert((await page.locator('#view').innerText()).includes('PERSONA_REAL_SECRETO'), 'el catálogo lee personas reales');
+    await page.click('[data-project-action="edit"][data-section="personas"][data-id="persona-real"]');
+    assert.equal(await page.inputValue('#project-item-form [name="memberUid"]'), 'u1', 'la persona conserva su miembro vinculado');
+    await page.click('#project-item-form [data-project-action="close"]');
     await page.click('[data-project-action="manage"][data-section="personas"]');
     await page.click('[data-project-action="new"][data-section="personas"]');
     await page.fill('#project-item-form [name="n"]', 'Persona creada real');
@@ -266,6 +269,7 @@ try {
     assert.equal(await page.locator('[data-a="aporte"]').count(), 0, 'lector no edita objetivos');
     await page.click('a[href="#tareas"]');
     await page.waitForFunction(() => document.querySelector('#view').innerText.includes('TAREA_REAL_SECRETO'));
+    assert((await page.locator('#view').innerText()).includes('Mis responsabilidades'), 'el miembro ve sus responsabilidades al entrar');
     assert.equal(await page.locator('[data-a="task"],[data-a="rule"]').count(), 0, 'lector no alterna tareas ni reglas');
     for (const [hash, secret] of [['#activos', 'ACTIVO_REAL_SECRETO'], ['#clientes', 'CLIENTE_REAL_SECRETO'], ['#proyectos', 'PROYECTO_REAL_SECRETO'], ['#inversiones', 'INVERSION_REAL_SECRETO']]) {
       await page.click('a[href="' + hash + '"]');

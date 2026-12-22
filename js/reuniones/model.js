@@ -59,7 +59,7 @@ export function filterMeetings(list, f, projectName) {
     if (f.from && m.date < f.from) return false;
     if (f.to && m.date > f.to) return false;
     if (!q) return true;
-    const hay = fold([m.title, m.participants.join(" "), m.projectIds.map((id) => (projectName ? projectName(id) : "")).join(" "), m.body].join(" "));
+    const hay = fold([m.title, m.participants.join(" "), m.projectIds.map((id) => (projectName ? projectName(id) : "") || id).join(" "), m.body].join(" "));
     return hay.includes(q);
   });
 }

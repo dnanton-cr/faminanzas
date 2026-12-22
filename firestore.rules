@@ -151,9 +151,9 @@ service cloud.firestore {
           || (('_ts' in resource.data) && data._ts == resource.data._ts);
     }
 
-    // Cada quien lee únicamente su propio perfil de miembro; nadie escribe desde el cliente.
+    // Cada quien lee su propio perfil; el admin de la familia puede leer el directorio para vincular personas. Nadie escribe membresías desde el cliente.
     match /families/{familyId}/members/{userId} {
-      allow read: if autenticado() && request.auth.uid == userId;
+      allow read: if autenticado() && (request.auth.uid == userId || esAdminFamilia(familyId));
       allow write: if false;
     }
 

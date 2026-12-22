@@ -104,6 +104,39 @@ test('el catalogo de personas conserva codigos heredados y ids estables', () => 
   assert.ok(Patrimonio.SCHEMAS.tareas.some(field => field.key === 'reminder'));
 });
 
+test('los clientes conservan proyecto, contacto y fechas memorables', () => {
+  const client = {
+    proj: 'Pastelería', responsable: 'X',
+    fechasMemorables: ['2027-02-14 · Aniversario', { fecha: '2027-03-01', evento: 'Renovación' }]
+  };
+  assert.equal(Patrimonio.projectIdOf(client), 'Pastelería');
+  assert.deepEqual(Patrimonio.memorableDatesOf(client), ['2027-02-14 · Aniversario', '2027-03-01 · Renovación']);
+  const keys = Patrimonio.SCHEMAS.clientes.map(field => field.key);
+  for (const key of ['projectId', 'who', 'email', 'phone', 'location', 'memorableDates', 'notes']) assert.ok(keys.includes(key), key);
+  assert.equal(Patrimonio.personMemberUid({ memberId: 'member-1' }), 'member-1');
+  assert.equal(Patrimonio.personKind({ memberUid: 'member-1' }), 'member');
+  assert.equal(Patrimonio.personKind({ kind: 'external' }), 'external');
+});
+
+test('las inversiones calculan retorno, anualización e ingreso neto por moneda', () => {
+  const investment = {
+    cost: 1000, val: 1210, acquisitionDate: '2023-01-01', fechaVencimiento: '2026-01-01',
+    tasaNeta: 12, currency: 'USD', dividendos: 10
+  };
+  const ret = Patrimonio.investmentReturnOf(investment, '2025-01-01');
+  assert.equal(ret.total, 0.21);
+  assert.ok(Math.abs(ret.annualized - 0.1) < 0.001);
+  assert.equal(ret.interestRate, 12);
+  assert.equal(Patrimonio.maturityDateOf(investment), '2026-01-01');
+  const income = Patrimonio.investmentIncomeOf(investment, '2025-01-01', 500);
+  assert.equal(income.cost, 500000);
+  assert.equal(income.dividends, 5000);
+  assert.equal(income.interest, 5000);
+  assert.equal(income.monthly, 10000);
+  assert.equal(Patrimonio.investmentIncomeOf(investment, '2022-01-01', 500).monthly, 0);
+  assert.equal(Patrimonio.investmentIncomeOf(investment, '2026-02-01', 500).monthly, 0);
+});
+
 test('los objetivos vinculados alimentan gastos, ingresos y ahorro del proyecto', () => {
   const project = { inv: 1000, ing: 500, v1: 1800, pending: 100, monthlyIncome: 50, incomeMonths: 12 };
   const goals = [

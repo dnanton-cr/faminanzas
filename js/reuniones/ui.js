@@ -39,7 +39,7 @@ export function mountMeetings(root, ctx) {
   const $ = (s) => root.querySelector(s);
   const $$ = (s) => Array.from(root.querySelectorAll(s));
   const projects = () => ctx.projects() || [];
-  const projName = (id) => { const p = projects().find((x) => x.id === id); return p ? p.title : ""; };
+  const projName = (id) => { const p = projects().find((x) => String(x.id) === String(id)); return p ? p.title : String(id || ""); };
   const can = () => !!ctx.canWrite();
   const isDirty = () => !!cur && JSON.stringify(M.editable(cur)) !== saved;
 
@@ -103,13 +103,15 @@ export function mountMeetings(root, ctx) {
   function chipsHTML(ro) {
     const ps = projects();
     const linked = cur.projectIds.map((id) => {
-      const p = ps.find((x) => x.id === id);
-      return '<span class="mt-chip mt-proj' + (p ? "" : " mt-gone") + '">' + esc(p ? p.title : "Proyecto eliminado") +
+      const p = ps.find((x) => String(x.id) === String(id));
+      return '<span class="mt-chip mt-proj' + (p ? "" : " mt-gone") + '">' + esc(p ? p.title : String(id) + " · referencia") +
         (ro ? "" : '<button type="button" class="mt-x" data-mt-act="rm-proj" data-id="' + esc(id) + '" aria-label="Quitar proyecto">×</button>') + "</span>";
     }).join("");
-    const free = ps.filter((p) => !cur.projectIds.includes(p.id));
+    const free = ps.filter((p) => !cur.projectIds.some((id) => String(id) === String(p.id)));
     const add = !ro && free.length ? '<select class="mt-addproj" data-mt-d="addproj" aria-label="Vincular un proyecto"><option value="">+ Vincular proyecto</option>' +
       free.map((p) => '<option value="' + esc(p.id) + '">' + esc(p.title) + "</option>").join("") + "</select>" : "";
+    const external = !ro ? '<input class="mt-person" data-mt-d="external-project" list="mt-project-references" placeholder="Proyecto externo: nombre o referencia y Enter" autocomplete="off" aria-label="Proyecto externo o referencia">' +
+      '<datalist id="mt-project-references">' + ps.map((p) => '<option value="' + esc(p.id) + '">' + esc(p.title) + "</option>").join("") + "</datalist>" : "";
     const people = cur.participants.map((n) => '<span class="mt-chip mt-per">' + esc(n) +
       (ro ? "" : '<button type="button" class="mt-x" data-mt-act="rm-person" data-name="' + esc(n) + '" aria-label="Quitar a ' + esc(n) + '">×</button>') + "</span>").join("");
     const pool = M.participantPool(store.list(), ctx.people ? ctx.people() : []);
@@ -117,7 +119,7 @@ export function mountMeetings(root, ctx) {
       '<datalist id="mt-people">' + pool.map((n) => '<option value="' + esc(n) + '">').join("") + "</datalist>";
     return '<div class="mt-prop"><span class="mt-k">Fecha</span><div class="mt-v"><input type="date" data-mt-d="date" value="' + esc(cur.date) + '"' + (ro ? " disabled" : "") + ">" +
       (ro ? "" : '<button type="button" class="mt-mini" data-mt-act="date-today">Hoy</button>') + "</div></div>" +
-      '<div class="mt-prop"><span class="mt-k">Proyectos</span><div class="mt-v">' + linked + add + (!linked && ro ? '<span class="mt-muted">Ninguno</span>' : "") + "</div></div>" +
+      '<div class="mt-prop"><span class="mt-k">Proyectos</span><div class="mt-v">' + linked + add + external + (!linked && ro ? '<span class="mt-muted">Ninguno</span>' : "") + "</div></div>" +
       '<div class="mt-prop"><span class="mt-k">Participantes</span><div class="mt-v">' + people + addp + (!people && ro ? '<span class="mt-muted">Ninguno</span>' : "") + "</div></div>";
   }
   function paneHTML() {
@@ -337,6 +339,16 @@ export function mountMeetings(root, ctx) {
   }
 
   /* ---- Participantes y proyectos ---- */
+  function addProjectReference(str) {
+    const value = String(str || "").trim();
+    if (!value) return;
+    if (cur.projectIds.some((id) => id.toLowerCase() === value.toLowerCase())) return;
+    if (cur.projectIds.length >= 30) { toast("Hay demasiados proyectos vinculados"); return; }
+    cur.projectIds.push(value);
+    paintProps();
+    touch();
+  }
+
   function addPeople(str) {
     const names = String(str || "").split(",").map((x) => x.trim()).filter(Boolean);
     let n = 0;
@@ -400,13 +412,15 @@ export function mountMeetings(root, ctx) {
       $$(".mt-doc details").forEach((x, i) => { x.open = !!open[i]; });
       touch();
     } else if (t.dataset.mtD === "date") { if (isoOk(t.value)) { cur.date = t.value; touch(); } else t.value = cur.date; }
-    else if (t.dataset.mtD === "addproj") { if (t.value && !cur.projectIds.includes(t.value)) { cur.projectIds.push(t.value); paintProps(); touch(); } }
+    else if (t.dataset.mtD === "addproj") { addProjectReference(t.value); t.value = ""; }
+    else if (t.dataset.mtD === "external-project") { addProjectReference(t.value); t.value = ""; }
     else if (t.dataset.mtD === "person") { addPeople(t.value); t.value = ""; }
   });
   root.addEventListener("keydown", (ev) => {
     const t = ev.target;
     if (ev.isComposing) return;
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s" && cur) { ev.preventDefault(); save(true); return; }
+    if (t.dataset && t.dataset.mtD === "external-project" && (ev.key === "Enter" || ev.key === ",")) { ev.preventDefault(); addProjectReference(t.value); t.value = ""; return; }
     if (t.dataset && t.dataset.mtD === "person" && (ev.key === "Enter" || ev.key === ",")) { ev.preventDefault(); addPeople(t.value); t.value = ""; return; }
     if (!t.classList || !t.classList.contains("mt-ta")) return;
     const v = t.value, s = t.selectionStart, e = t.selectionEnd, mod = ev.ctrlKey || ev.metaKey;

@@ -40,31 +40,53 @@ async function cargarVisibilidad(expectedGeneration) {
   }
 }
 
-// Proyectos y personas de la familia: dos lecturas en total por sesión (config/proyectos y config/ajustes).
+// Proyectos y personas: se combinan las colecciones reales con las fuentes legacy.
 async function cargarContexto(expectedGeneration) {
   const expectedUser = user;
   extra = { projects: [], people: [] };
   const esActual = () => expectedGeneration === accessGeneration && user === expectedUser;
   if (!esActual()) return;
-  try {
-    const p = await cfg("proyectos").get();
-    if (!esActual()) return;
-    if (p.exists && Array.isArray(p.data().items)) extra.projects = p.data().items.filter((x) => x && x.id && x.title);
-  } catch (e) { /* sin proyectos: se puede escribir igual */ }
+  const base = db.collection("families").doc(user.familyId);
+  const read = (promise) => promise.catch(() => null);
+  const [configProjects, configSettings, projectDocs, peopleDocs] = await Promise.all([
+    read(cfg("proyectos").get()), read(cfg("ajustes").get()),
+    read(base.collection("proyectos").get()), read(base.collection("personas").get())
+  ]);
   if (!esActual()) return;
-  try {
-    const a = await cfg("ajustes").get();
-    if (!esActual()) return;
-    if (a.exists && a.data().personas) extra.people = Object.values(a.data().personas).filter(Boolean);
-  } catch (e) { /* sin personas */ }
+  const addProjects = (items) => {
+    const known = new Set(extra.projects.map((p) => String(p.id)));
+    (items || []).forEach((item) => {
+      if (!item) return;
+      const id = String(item.id || ""), title = String(item.title || item.n || item.name || item.nombre || "");
+      if (!id || !title || known.has(id)) return;
+      known.add(id);
+      extra.projects.push({ id, title });
+    });
+  };
+  const addPeople = (items) => {
+    const known = new Set(extra.people.map((name) => String(name).toLowerCase()));
+    (items || []).forEach((name) => {
+      const value = String(name || "").trim(), key = value.toLowerCase();
+      if (!value || known.has(key)) return;
+      known.add(key);
+      extra.people.push(value);
+    });
+  };
+  if (configProjects && configProjects.exists && Array.isArray(configProjects.data().items)) addProjects(configProjects.data().items);
+  if (configSettings && configSettings.exists && configSettings.data().personas) addPeople(Object.values(configSettings.data().personas));
+  if (projectDocs) projectDocs.docs.forEach((doc) => addProjects([Object.assign({}, doc.data() || {}, { id: doc.id })]));
+  if (peopleDocs) peopleDocs.docs.forEach((doc) => {
+    const data = doc.data() || {};
+    addPeople([data.n || data.name || data.nombre || data.title || data.email || data.correo]);
+  });
 }
 
 function ctx() {
   return {
     store,
     projects: () => {
-      const ids = new Set(extra.projects.map((p) => p.id));
-      const huerfanos = store.list().flatMap((m) => m.projectIds).filter((id, i, a) => !ids.has(id) && a.indexOf(id) === i)
+      const ids = new Set(extra.projects.map((p) => String(p.id)));
+      const huerfanos = store.list().flatMap((m) => m.projectIds).filter((id, i, a) => !ids.has(String(id)) && a.indexOf(id) === i)
         .map((id) => ({ id, title: id }));
       return extra.projects.concat(huerfanos);
     },
@@ -118,6 +140,9 @@ const FMReuniones = {
       }
       store = newStore;
       store.start();
+    } else {
+      await cargarContexto(expectedGeneration);
+      if (expectedGeneration !== accessGeneration || !user || !db) return;
     }
     const h2 = document.getElementById("mt-root");
     if (!h2 || expectedGeneration !== accessGeneration) return; // se cambió de vista o sesión

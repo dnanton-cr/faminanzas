@@ -67,6 +67,18 @@
     return String(firstValue(item, ["notes", "comentario", "comment", "notas"], "") || "");
   }
 
+  function memorableDatesOf(item) {
+    const raw = firstValue(item, ["memorableDates", "fechasMemorables", "fechas", "dates"], []);
+    const entries = Array.isArray(raw) ? raw : String(raw || "").split(/\r?\n/);
+    return entries.map(entry => {
+      if (typeof entry === "string") return entry.trim();
+      if (entry && typeof entry === "object") {
+        return [entry.date || entry.fecha, entry.event || entry.evento || entry.title].filter(Boolean).join(" · ");
+      }
+      return "";
+    }).filter(Boolean);
+  }
+
   function textField(item, keys) {
     const value = firstValue(item, keys, "");
     return String(value == null ? "" : value).trim();
@@ -125,6 +137,50 @@
     const annual = cost / life;
     const accumulated = Math.min(cost, annual * Math.min(elapsedYears, life));
     return { calculable: true, accumulated, annual, bookValue: Math.max(0, cost - accumulated), elapsedYears, usefulLife: life };
+  }
+
+  function maturityDateOf(item) {
+    return textField(item, ["maturityDate", "fechaVencimiento", "fecha_vencimiento", "vencimiento", "maturity", "endDate"]);
+  }
+
+  function interestRateOf(item) {
+    return numberOf(firstValue(item, ["interestRate", "tasaInteresNeta", "tasaNeta", "tasa_interes", "interestRateNet", "netInterestRate", "tasa"], 0));
+  }
+
+  function investmentActiveOf(item, asOf) {
+    const end = dateObject(asOf === undefined ? new Date() : asOf);
+    const acquisition = dateObject(acquisitionDateOf(item));
+    const maturity = dateObject(maturityDateOf(item));
+    if (end && acquisition && end < acquisition) return false;
+    if (end && maturity && end > maturity) return false;
+    return true;
+  }
+
+  function investmentReturnOf(item, asOf) {
+    const cost = numberOf(firstValue(item, ["cost", "costo", "investment", "inversion"], 0));
+    const value = numberOf(firstValue(item, ["val", "value", "valor", "currentValue"], 0));
+    const total = cost > 0 ? (value - cost) / cost : 0;
+    const acquisition = dateObject(acquisitionDateOf(item));
+    const end = dateObject(asOf === undefined ? new Date() : asOf);
+    let annualized = null;
+    if (acquisition && end && cost > 0 && value >= 0) {
+      const years = (end.getTime() - acquisition.getTime()) / 86400000 / 365.25;
+      if (years > 0) annualized = Math.pow(value / cost, 1 / years) - 1;
+    }
+    return {
+      cost, value, total, annualized,
+      interestRate: interestRateOf(item),
+      acquisitionDate: acquisitionDateOf(item), maturityDate: maturityDateOf(item)
+    };
+  }
+
+  function investmentIncomeOf(item, asOf, rate) {
+    const active = investmentActiveOf(item, asOf);
+    const currency = currencyOf(item);
+    const cost = toCRC(numberOf(firstValue(item, ["cost", "costo", "investment", "inversion"], 0)), currency, rate);
+    const dividends = toCRC(numberOf(firstValue(item, ["dividendos", "dividends", "ingresosMes", "monthlyIncome"], 0)), currency, rate);
+    const interest = active ? cost * (interestRateOf(item) / 100) / 12 : 0;
+    return { active, cost, dividends: active ? dividends : 0, interest, monthly: active ? dividends + interest : 0 };
   }
 
   function logsOf(item) {
@@ -200,6 +256,66 @@
 
   function personRole(person) {
     return textField(person, ["r", "rol", "role", "relacion", "relationship"]);
+  }
+
+  function memberItems() {
+    return memberDirectory;
+  }
+
+  function memberKey(member) {
+    return textField(member, ["uid", "memberUid", "id"]);
+  }
+
+  function memberName(member) {
+    return nameOf(member) || memberEmail(member) || memberKey(member);
+  }
+
+  function memberRole(member) {
+    return textField(member, ["role", "rol", "r"]);
+  }
+
+  function memberEmail(member) {
+    return textField(member, ["email", "correo", "mail"]);
+  }
+
+  function personMemberUid(person) {
+    return textField(person, ["memberUid", "uid", "memberId", "miembroUid"]);
+  }
+
+  function personKind(person) {
+    if (personMemberUid(person)) return "member";
+    const kind = textField(person, ["kind", "tipo", "type"]);
+    return kind === "member" || kind === "external" ? kind : "";
+  }
+
+  function personByKey(key) {
+    const wanted = String(key == null ? "" : key).trim();
+    return items("personas").find(person =>
+      personKey(person) === wanted || personName(person) === wanted || String(person.id || "") === wanted
+    ) || null;
+  }
+
+  function memberUidForAssignment(who, fallback) {
+    const person = personByKey(who);
+    if (person) return personMemberUid(person);
+    const member = memberItems().find(entry => memberKey(entry) === String(who || ""));
+    if (member) return memberKey(member);
+    return String(who || "").trim() ? "" : String(fallback || "");
+  }
+
+  function memberFieldOptions(field, item) {
+    const current = String(fieldValue(field, item) || "");
+    const seen = new Set();
+    const options = [];
+    memberItems().forEach(member => {
+      const value = memberKey(member);
+      if (!value || seen.has(value)) return;
+      seen.add(value);
+      const role = memberRole(member), email = memberEmail(member);
+      options.push({ value, label: memberName(member) + (role ? " · " + role : "") + (email ? " · " + email : "") });
+    });
+    if (current && !seen.has(current)) options.push({ value: current, label: current });
+    return { current, options };
   }
 
   function projectIdOf(item) {
@@ -303,8 +419,8 @@
       { key: "n", label: "Nombre", type: "text", required: true },
       { key: "h", label: "Plazo", type: "select", options: [["s", "Corto plazo"], ["l", "Largo plazo"]], default: "s" },
       { key: "dyn", label: "Cálculo automático", type: "select", options: [["", "Manual"], ["nw", "Patrimonio neto"], ["passive", "Ingreso pasivo"]], default: "" },
-      { key: "kind", aliases: ["tipo", "type"], label: "Tipo de objetivo", type: "select", options: [["savings", "Ahorro"], ["income", "Ingreso mensual"], ["expense", "Gasto por realizar"]], default: "savings" },
-      { key: "who", label: "Personas responsables", type: "people", default: [] },
+      { key: "kind", aliases: ["tipo", "type"], aliasValues: ["savings", "income", "expense"], label: "Tipo de objetivo", type: "select", options: [["savings", "Ahorro"], ["income", "Ingreso mensual"], ["expense", "Gasto por realizar"]], default: "savings" },
+      { key: "who", aliases: ["responsable", "owner"], label: "Personas responsables", type: "people", default: [] },
       { key: "projectId", aliases: ["proj", "project", "proyecto"], label: "Proyecto vinculado", type: "project" },
       { key: "cur", label: "Valor actual o ingreso pasivo (CRC)", type: "number", default: 0 },
       { key: "target", label: "Meta (CRC)", type: "number", required: true, default: 0 },
@@ -314,11 +430,16 @@
       { key: "manual", label: "Permitir aportes manuales", type: "checkbox", default: true }
     ],
     inversiones: [
-      { key: "n", label: "Inversión", type: "text", required: true },
-      { key: "t", label: "Tipo de activo", type: "text" },
-      { key: "cost", label: "Costo (CRC)", type: "number", default: 0 },
-      { key: "val", label: "Valor actual (CRC)", type: "number", default: 0 },
-      { key: "dividendos", label: "Dividendos del mes (CRC)", type: "number", default: 0 }
+      { key: "n", aliases: ["name", "nombre", "title"], label: "Inversión", type: "text", required: true },
+      { key: "t", aliases: ["tipo", "type"], label: "Tipo de activo", type: "text" },
+      { key: "acquisitionDate", aliases: ["fechaAdquisicion", "fecha_adquisicion", "adquisicion", "dateAcquired"], label: "Fecha de adquisición", type: "date" },
+      { key: "maturityDate", aliases: ["fechaVencimiento", "fecha_vencimiento", "vencimiento", "maturity", "endDate"], label: "Fecha de vencimiento", type: "date" },
+      { key: "cost", aliases: ["costo", "investment", "inversion"], label: "Costo", type: "number", default: 0 },
+      { key: "val", aliases: ["value", "valor", "currentValue"], label: "Valor actual", type: "number", default: 0 },
+      { key: "currency", aliases: ["cur", "moneda"], label: "Moneda", type: "select", options: CURRENCIES, default: "CRC" },
+      { key: "interestRate", aliases: ["tasaInteresNeta", "tasaNeta", "tasa_interes", "interestRateNet", "netInterestRate", "tasa"], label: "Tasa de interés neta (% anual)", type: "number", default: 0 },
+      { key: "dividendos", aliases: ["dividends", "ingresosMes", "monthlyIncome"], label: "Dividendos u otros ingresos del mes", type: "number", default: 0 },
+      { key: "notes", aliases: ["comentario", "comment", "notas"], label: "Comentario", type: "textarea" }
     ],
     activos: [
       { key: "n", aliases: ["name", "nombre"], label: "Activo", type: "text", required: true },
@@ -345,14 +466,20 @@
       { key: "notes", aliases: ["comentario", "comment", "notas"], label: "Comentario", type: "textarea" }
     ],
     clientes: [
-      { key: "n", label: "Nombre", type: "text", required: true },
-      { key: "rel", label: "Relación", type: "text" },
-      { key: "tipo", label: "Tipo", type: "text" },
-      { key: "proj", label: "Proyecto", type: "text" },
-      { key: "etapa", label: "Etapa", type: "text" },
-      { key: "next", label: "Próximo paso", type: "text" },
-      { key: "date", label: "Fecha", type: "text" },
-      { key: "who", label: "Responsable", type: "person" }
+      { key: "n", aliases: ["name", "nombre", "title"], label: "Nombre", type: "text", required: true },
+      { key: "rel", aliases: ["relacion", "relationship"], label: "Relación", type: "text" },
+      { key: "tipo", aliases: ["category", "categoria"], label: "Tipo", type: "text" },
+      { key: "projectId", aliases: ["proj", "project", "proyecto"], label: "Proyecto", type: "project" },
+      { key: "etapa", aliases: ["stage", "estado"], label: "Etapa", type: "text" },
+      { key: "next", aliases: ["proximoPaso"], label: "Próximo paso", type: "text" },
+      { key: "date", aliases: ["fecha"], label: "Fecha", type: "text" },
+      { key: "who", aliases: ["responsable", "owner"], label: "Responsable", type: "person" },
+      { key: "email", aliases: ["correo", "mail"], label: "Correo", type: "text" },
+      { key: "phone", aliases: ["telefono", "telephone"], label: "Teléfono", type: "text" },
+      { key: "location", aliases: ["ubicacion", "address", "direccion"], label: "Ubicación / dirección", type: "text" },
+      { key: "contact", aliases: ["contacto"], label: "Otro contacto", type: "text" },
+      { key: "memorableDates", aliases: ["fechasMemorables", "fechas", "dates"], label: "Fechas memorables (una por línea)", type: "textarea", rows: 3, placeholder: "2027-02-14 · Aniversario" },
+      { key: "notes", aliases: ["comentario", "comment", "notas"], label: "Comentario", type: "textarea" }
     ],
     proyectos: [
       { key: "n", label: "Proyecto", type: "text", required: true },
@@ -362,7 +489,7 @@
       { key: "v0", label: "Valor original (CRC)", type: "number", default: 0 },
       { key: "v1", label: "Valor actual (CRC)", type: "number", default: 0 },
       { key: "st", label: "Estado", type: "text" },
-      { key: "owner", label: "Responsable", type: "person" },
+      { key: "owner", aliases: ["responsable", "ownerId", "responsableId"], label: "Responsable", type: "person" },
       { key: "team", label: "Integrantes", type: "people", default: [] },
       { key: "pending", aliases: ["gastosPendientes", "pendingExpenses"], label: "Otros gastos por realizar (CRC)", type: "number", default: 0 },
       { key: "saveTarget", aliases: ["ahorroEsperado", "expectedSavings"], label: "Ahorro esperado (CRC, opcional)", type: "number", default: 0 },
@@ -372,7 +499,7 @@
     ],
     tareas: [
       { key: "t", label: "Tarea", type: "text", required: true },
-      { key: "who", label: "Responsable", type: "person" },
+      { key: "who", aliases: ["responsable", "owner"], label: "Responsable", type: "person" },
       { key: "projectId", aliases: ["proj", "project", "proyecto"], label: "Proyecto", type: "project" },
       { key: "due", label: "Vence", type: "text" },
       { key: "reminder", aliases: ["recordatorio"], label: "Recordatorio", type: "text" },
@@ -380,8 +507,13 @@
     ],
     personas: [
       { key: "n", aliases: ["name", "nombre", "title"], label: "Nombre", type: "text", required: true },
+      { key: "memberUid", aliases: ["memberId", "miembroUid", "uid"], label: "Miembro de la familia", type: "member" },
+      { key: "kind", aliases: ["tipo", "type"], aliasValues: ["member", "external"], label: "Tipo de persona", type: "select", options: [["external", "Externa"], ["member", "Miembro de la familia"]], default: "external" },
       { key: "r", aliases: ["rol", "role", "relacion", "relationship"], label: "Rol o relación", type: "text" },
-      { key: "contact", aliases: ["contacto", "phone", "telefono"], label: "Contacto (opcional)", type: "text" },
+      { key: "email", aliases: ["correo", "mail"], label: "Correo", type: "text" },
+      { key: "phone", aliases: ["telefono", "telephone"], label: "Teléfono", type: "text" },
+      { key: "location", aliases: ["ubicacion", "address", "direccion"], label: "Ubicación / dirección", type: "text" },
+      { key: "contact", aliases: ["contacto"], label: "Otro contacto (opcional)", type: "text" },
       { key: "notes", aliases: ["comentario", "comment", "notas"], label: "Comentario", type: "textarea" }
     ],
     reglas: [
@@ -399,6 +531,9 @@
   let generation = 0;
   let lastAccessKey = null;
   let db = null;
+  let memberDirectory = [];
+  let memberDirectoryDemo = [];
+  let memberLoadError = null;
 
   function clone(value) {
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
@@ -421,6 +556,7 @@
   function normalizeItems(section, items) {
     return (Array.isArray(items) ? items : []).map((item, index) => {
       const value = Object.assign({}, clone(item) || {});
+      if (!value.id && section === "members" && value.uid) value.id = value.uid;
       if (!value.id) value.id = section + "-" + (index + 1);
       return value;
     });
@@ -435,11 +571,14 @@
 
   function clearReal() {
     Object.keys(SECTIONS).forEach(section => replace(section, []));
+    memberDirectory = [];
   }
 
   function restoreDemo() {
     if (!bound) return;
     Object.keys(bound).forEach(section => replace(section, bound[section].demo));
+    memberDirectory = clone(memberDirectoryDemo);
+    memberLoadError = null;
     mode = "demo";
     loadError = null;
     db = null;
@@ -460,6 +599,23 @@
     return accessKey(currentUser || root.faminanzasUser);
   }
 
+  function memberResult(snapshot) {
+    const docs = snapshot.docs || (snapshot.exists ? [snapshot] : []);
+    return {
+      section: "__members",
+      items: docs.map(doc => Object.assign({ uid: doc.id }, doc.data() || {}, { id: doc.id }))
+    };
+  }
+
+  function loadMemberDirectory(database, fid, user) {
+    if (!user.uid) return Promise.resolve({ section: "__members", items: [] });
+    const ref = database.collection("families").doc(fid).collection("members");
+    // Los administradores necesitan el directorio para vincular personas. Los
+    // demás roles solo leen su propia membresía, que ya autorizó el acceso.
+    const request = Access && Access.canAdmin(user) ? ref.get() : ref.doc(user.uid).get();
+    return request.then(memberResult);
+  }
+
   function applyUser(user, force) {
     const key = accessKey(user);
     if (!force && key === lastAccessKey) return;
@@ -467,6 +623,7 @@
     invalidateModal();
     const expectedGeneration = ++generation;
     loadError = null;
+    memberLoadError = null;
 
     if (!canRead(user) || (Access && Access.isDemo(user))) {
       currentUser = null;
@@ -490,16 +647,25 @@
     const fid = user.familyId;
     Promise.resolve().then(() => {
       db = root.firebase.firestore();
-      return Promise.all(Object.keys(SECTIONS).map(section =>
+      const requests = Object.keys(SECTIONS).map(section =>
         db.collection("families").doc(fid).collection(SECTIONS[section].collection).get()
           .then(snapshot => ({
             section,
             items: snapshot.docs.map(doc => Object.assign({}, doc.data() || {}, { id: doc.id }))
           }))
-      ));
+      );
+      requests.push(loadMemberDirectory(db, fid, user).catch(error => ({ section: "__members", items: [], error })));
+      return Promise.all(requests);
     }).then(results => {
       if (expectedGeneration !== generation) return;
-      results.forEach(result => replace(result.section, result.items));
+      results.forEach(result => {
+        if (result.section === "__members") {
+          memberDirectory = normalizeItems("members", result.items);
+          if (result.error) memberLoadError = result.error;
+          return;
+        }
+        replace(result.section, result.items);
+      });
       mode = "real";
       notify();
     }).catch(error => {
@@ -513,6 +679,9 @@
 
   function bind(data) {
     bound = {};
+    memberDirectory = normalizeItems("members", data && Array.isArray(data.MEMBERS) ? data.MEMBERS : []);
+    memberDirectoryDemo = clone(memberDirectory);
+    memberLoadError = null;
     Object.keys(SECTIONS).forEach(section => {
       const ref = data && data[SECTIONS[section].key];
       if (!Array.isArray(ref)) throw new Error("Falta el arreglo de datos para " + section);
@@ -634,7 +803,8 @@
   }
 
   function fieldHTML(field, item, section) {
-    const value = fieldValue(field, item);
+    let value = fieldValue(field, item);
+    if (field.key === "kind" && section === "personas" && personMemberUid(item)) value = "member";
     const required = field.required ? " required" : "";
     const label = esc(field.label);
     const placeholder = field.placeholder ? ' placeholder="' + esc(field.placeholder) + '"' : "";
@@ -654,6 +824,11 @@
       const current = String(value == null ? "" : value);
       const choices = options.map(option => '<option value="' + esc(option.value) + '"' + (current === option.value ? " selected" : "") + '>' + esc(option.label) + '</option>').join("");
       return '<label class="fld">' + label + '<select name="' + esc(field.key) + '"' + required + '><option value="">Sin responsable</option>' + choices + '</select></label>' + manage;
+    }
+    if (field.type === "member") {
+      const memberField = memberFieldOptions(field, item);
+      const choices = memberField.options.map(option => '<option value="' + esc(option.value) + '"' + (memberField.current === option.value ? " selected" : "") + '>' + esc(option.label) + '</option>').join("");
+      return '<label class="fld">' + label + '<select name="' + esc(field.key) + '"><option value="">Sin vincular a un miembro</option>' + choices + '</select></label>';
     }
     if (field.type === "project") {
       const projectField = projectFieldOptions(field, item);
@@ -675,7 +850,8 @@
       return '<label class="fld">' + label + '<input type="text" name="' + esc(field.key) + '" list="' + esc(listId) + '" value="' + esc(value == null ? "" : value) + '"' + placeholder + required + '></label><datalist id="' + esc(listId) + '">' + options + '</datalist>';
     }
     if (field.type === "textarea") {
-      return '<label class="fld">' + label + '<textarea name="' + esc(field.key) + '" rows="' + esc(field.rows || 3) + '"' + placeholder + required + '>' + esc(value) + '</textarea></label>';
+      const text = Array.isArray(value) ? value.join("\n") : value;
+      return '<label class="fld">' + label + '<textarea name="' + esc(field.key) + '" rows="' + esc(field.rows || 3) + '"' + placeholder + required + '>' + esc(text) + '</textarea></label>';
     }
     const shown = field.array && Array.isArray(value) ? value.join(", ") : value;
     const type = field.type || "text";
@@ -690,7 +866,8 @@
       // una categoría o moneda antigua coexistiendo con la nueva. Un `type`
       // legacy ajeno al catálogo de objetivos se conserva sin reescribirlo.
       if (!owns(item, alias)) return;
-      if (field.key === "kind" && ["savings", "income", "expense"].indexOf(String(item[alias])) < 0) return;
+      const allowed = field.aliasValues || (field.key === "kind" ? ["savings", "income", "expense"] : null);
+      if (allowed && allowed.indexOf(String(item[alias])) < 0) return;
       item[alias] = value;
     });
   }
@@ -859,9 +1036,26 @@
     saveMaintenance(asset, next, "Mantenimiento eliminado");
   }
 
+  function normalizeForSave(section, item) {
+    const value = clone(item);
+    if (section === "personas") {
+      const uid = textField(value, ["memberUid", "memberId", "miembroUid", "uid"]);
+      value.memberUid = uid;
+      if (uid) value.kind = "member";
+      else if (value.kind === "member") value.kind = "external";
+    }
+    if (section === "tareas" || section === "clientes") {
+      const responsible = value.who || value.responsable || value.owner || "";
+      if (!value.who && responsible) value.who = responsible;
+      value.memberUid = memberUidForAssignment(responsible, value.memberUid);
+    }
+    return value;
+  }
+
   function saveItem(section, item) {
     if (!canEdit(section)) return Promise.reject(permissionError());
     if (!hasSection(section) || !item) return Promise.reject(new Error("Elemento no válido"));
+    item = normalizeForSave(section, item);
 
     if (mode === "demo") {
       const value = clone(item);
@@ -1007,10 +1201,13 @@
     sessionKey: currentSessionKey,
     status: () => mode, error: () => loadError, statusHTML, managerButton,
     openManager, openForm, openMaintenance,
-    firstValue, currencyOf, normalizeCurrency, categoryOf, nameOf, notesOf, logsOf,
-    acquisitionDateOf, locationOf, assetNumberOf, barcodeOf, qrOf, usefulLifeOf, depreciationOf,
+    firstValue, currencyOf, normalizeCurrency, categoryOf, nameOf, notesOf, memorableDatesOf, logsOf,
+    acquisitionDateOf, maturityDateOf, locationOf, assetNumberOf, barcodeOf, qrOf, usefulLifeOf, depreciationOf,
+    investmentActiveOf, investmentReturnOf, investmentIncomeOf, interestRateOf,
     numberOf, toCRC, fromCRC, convert, logCurrency, categoryOptions,
     personKey, personName, personRole, projectIdOf, projectOptions, projectFinancials,
-    goalKindOf, goalExpenseOf, goalIncomeOf
+    goalKindOf, goalExpenseOf, goalIncomeOf,
+    memberItems, memberKey, memberName, memberRole, memberEmail, personMemberUid, personKind,
+    memberUidForAssignment, memberError: () => memberLoadError
   };
 });

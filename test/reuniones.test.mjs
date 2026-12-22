@@ -238,3 +238,10 @@ test("estadísticas de tareas, participantes sugeridos y plantillas", () => {
 test("editable normaliza saltos de línea y espacios finales para detectar cambios", () => {
   assert.deepEqual(editable(M({ body: "a\r\nb\n\n" })).body, "a\nb");
 });
+
+test("las reuniones admiten referencias a proyectos externos", () => {
+  const meeting = M({ projectIds: ["proyecto-interno", "Cliente externo SA"] });
+  assert.deepEqual(meeting.projectIds, ["proyecto-interno", "Cliente externo SA"]);
+  assert.deepEqual(editable(meeting).projectIds, ["proyecto-interno", "Cliente externo SA"]);
+  assert.deepEqual(filterMeetings([meeting], { q: "cliente externo" }, () => "").map((item) => item.id), [meeting.id]);
+});
