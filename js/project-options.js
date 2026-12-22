@@ -19,6 +19,99 @@
     reglas: { collection: "reglas", key: "RULES", label: "reglas automáticas" }
   };
 
+  const CURRENCIES = [["CRC", "₡ Colones"], ["USD", "US$ Dólares"]];
+  const ASSET_CATEGORIES = ["Inmuebles", "Vehículos", "Inmueble", "Vehículo", "Casa", "Lote", "Negocio", "Liquidez", "Efectivo y cuentas", "Inversiones", "Bicicleta", "Electrodoméstico", "Otro"];
+  const LIABILITY_CATEGORIES = ["Hipoteca", "Préstamo", "Tarjeta de crédito", "Otros"];
+  const owns = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+
+  // Los documentos heredados de Faminanzas usan n/cat/val/bal; Gestion usa
+  // name/category/value/balance. Se aceptan ambos sin migrar los datos existentes.
+  function firstValue(item, keys, fallback) {
+    if (item == null) return fallback;
+    for (let i = 0; i < keys.length; i += 1) {
+      const key = keys[i];
+      if (owns(item, key) && item[key] !== undefined && item[key] !== null && item[key] !== "") return item[key];
+    }
+    return fallback;
+  }
+
+  function normalizeCurrency(value) {
+    return String(value || "").trim().toUpperCase() === "USD" ? "USD" : "CRC";
+  }
+
+  function currencyOf(item) {
+    if (typeof item === "string") return normalizeCurrency(item);
+    return normalizeCurrency(firstValue(item, ["currency", "cur", "moneda"], "CRC"));
+  }
+
+  function categoryOf(item) {
+    return String(firstValue(item, ["cat", "category", "categoria"], "") || "").trim();
+  }
+
+  function nameOf(item) {
+    return String(firstValue(item, ["n", "name", "nombre", "title"], "") || "");
+  }
+
+  function notesOf(item) {
+    return String(firstValue(item, ["notes", "comentario", "comment", "notas"], "") || "");
+  }
+
+  function logsOf(item) {
+    const value = firstValue(item, ["logs", "mantenimientos", "maintenance"], []);
+    return Array.isArray(value) ? value : [];
+  }
+
+  function numberOf(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : 0;
+  }
+
+  function rateOrDefault(rate) {
+    const value = Number(rate);
+    return Number.isFinite(value) && value > 0 ? value : 510;
+  }
+
+  function currencyValue(value) {
+    return normalizeCurrency(value && typeof value === "object" ? currencyOf(value) : value);
+  }
+
+  function toCRC(amount, currency, rate) {
+    const value = numberOf(amount);
+    return currencyValue(currency) === "USD" ? value * rateOrDefault(rate) : value;
+  }
+
+  function fromCRC(amount, currency, rate) {
+    const value = numberOf(amount);
+    return currencyValue(currency) === "USD" ? value / rateOrDefault(rate) : value;
+  }
+
+  function convert(amount, fromCurrency, toCurrency, rate) {
+    if (currencyValue(fromCurrency) === currencyValue(toCurrency)) return numberOf(amount);
+    return fromCRC(toCRC(amount, fromCurrency, rate), toCurrency, rate);
+  }
+
+  function logCurrency(log, asset) {
+    return normalizeCurrency(firstValue(log, ["currency", "cur", "moneda"], currencyOf(asset)));
+  }
+
+  // Las categorías nuevas se guardan en cada documento y aparecen automáticamente
+  // en las listas siguientes y en el reporte, sin necesidad de una migración.
+  function categoryOptions(section, source) {
+    const defaults = section === "pasivos" ? LIABILITY_CATEGORIES : ASSET_CATEGORIES;
+    const rows = source || (hasSection(section) ? items(section).concat(items(section === "activos" ? "pasivos" : "activos")) : []);
+    const seen = new Set(defaults);
+    const custom = [];
+    rows.forEach(item => {
+      const category = categoryOf(item);
+      if (category && !seen.has(category)) {
+        seen.add(category);
+        custom.push(category);
+      }
+    });
+    custom.sort((a, b) => a.localeCompare(b, "es"));
+    return defaults.concat(custom);
+  }
+
   function hasSection(section) {
     return Object.prototype.hasOwnProperty.call(SECTIONS, section);
   }
@@ -46,16 +139,23 @@
       { key: "dividendos", label: "Dividendos del mes (CRC)", type: "number", default: 0 }
     ],
     activos: [
-      { key: "n", label: "Activo", type: "text", required: true },
-      { key: "cat", label: "Categoría", type: "text" },
-      { key: "cost", label: "Costo (CRC)", type: "number", default: 0 },
-      { key: "val", label: "Valor de mercado (CRC)", type: "number", default: 0 }
+      { key: "n", aliases: ["name", "nombre"], label: "Activo", type: "text", required: true },
+      { key: "cat", aliases: ["category", "categoria"], label: "Categoría", type: "category", list: "asset-category-options", default: "", placeholder: "Elige o escribe una categoría" },
+      { key: "details", aliases: ["detalles"], label: "Datos (placa, modelo, año, ubicación…)", type: "text" },
+      { key: "cost", aliases: ["costo"], label: "Costo de compra", type: "number", default: 0 },
+      { key: "val", aliases: ["value", "valor"], label: "Valor de mercado actual", type: "number", default: 0 },
+      { key: "currency", aliases: ["cur", "moneda"], label: "Moneda del costo y del valor", type: "select", options: CURRENCIES, default: "CRC" },
+      { key: "notes", aliases: ["comentario", "comment", "notas"], label: "Comentario", type: "textarea" }
     ],
     pasivos: [
-      { key: "n", label: "Deuda", type: "text", required: true },
-      { key: "bal", label: "Saldo (CRC)", type: "number", default: 0 },
-      { key: "pay", label: "Cuota mensual (CRC)", type: "number", default: 0 },
-      { key: "end", label: "Termina", type: "text" }
+      { key: "n", aliases: ["name", "nombre"], label: "Deuda", type: "text", required: true },
+      { key: "cat", aliases: ["category", "categoria"], label: "Categoría", type: "category", list: "liability-category-options", default: "", placeholder: "Elige o escribe una categoría" },
+      { key: "bal", aliases: ["balance", "saldo"], label: "Saldo pendiente", type: "number", default: 0 },
+      { key: "pay", aliases: ["payment", "cuota"], label: "Cuota mensual", type: "number", default: 0 },
+      { key: "currency", aliases: ["cur", "moneda"], label: "Moneda del saldo y de la cuota", type: "select", options: CURRENCIES, default: "CRC" },
+      { key: "payDay", label: "Día de pago (1 a 31, opcional)", type: "number" },
+      { key: "end", aliases: ["termina"], label: "Termina", type: "text" },
+      { key: "notes", aliases: ["comentario", "comment", "notas"], label: "Comentario", type: "textarea" }
     ],
     clientes: [
       { key: "n", label: "Nombre", type: "text", required: true },
@@ -254,11 +354,12 @@
       else if (field.type === "number") item[field.key] = 0;
       else item[field.key] = "";
     });
+    if (section === "activos" && !owns(item, "logs")) item.logs = [];
     return item;
   }
 
   function itemLabel(item) {
-    return item.n || item.t || item.title || item.nombre || item.id;
+    return nameOf(item) || item.t || item.title || item.id;
   }
 
   function managerButton(section, label) {
@@ -325,24 +426,48 @@
       '<div class="stack"><button type="button" class="btn primary" data-project-action="new" data-section="' + esc(section) + '">+ Nuevo</button></div>');
   }
 
-  function fieldHTML(field, item) {
-    const value = item[field.key];
+  function fieldValue(field, item) {
+    return firstValue(item, [field.key].concat(field.aliases || []), item[field.key]);
+  }
+
+  function fieldHTML(field, item, section) {
+    const value = fieldValue(field, item);
     const required = field.required ? " required" : "";
     const label = esc(field.label);
+    const placeholder = field.placeholder ? ' placeholder="' + esc(field.placeholder) + '"' : "";
     if (field.type === "checkbox") {
       return '<label class="fld" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="' + esc(field.key) + '"' + (value ? " checked" : "") + '> ' + label + '</label>';
     }
     if (field.type === "select") {
-      const options = (field.options || []).map(option =>
-        '<option value="' + esc(option[0]) + '"' + (String(value == null ? "" : value) === String(option[0]) ? " selected" : "") + '>' + esc(option[1]) + '</option>'
-      ).join("");
+      const options = (field.options || []).map(option => {
+        const pair = Array.isArray(option) ? option : [option, option];
+        return '<option value="' + esc(pair[0]) + '"' + (String(value == null ? "" : value) === String(pair[0]) ? " selected" : "") + '>' + esc(pair[1]) + '</option>';
+      }).join("");
       return '<label class="fld">' + label + '<select name="' + esc(field.key) + '"' + required + '>' + options + '</select></label>';
     }
+    if (field.type === "category") {
+      const listId = field.list || "category-options";
+      const options = categoryOptions(section).map(category =>
+        '<option value="' + esc(category) + '"></option>'
+      ).join("");
+      return '<label class="fld">' + label + '<input type="text" name="' + esc(field.key) + '" list="' + esc(listId) + '" value="' + esc(value == null ? "" : value) + '"' + placeholder + required + '></label><datalist id="' + esc(listId) + '">' + options + '</datalist>';
+    }
     if (field.type === "textarea") {
-      return '<label class="fld">' + label + '<textarea name="' + esc(field.key) + '" rows="3"' + required + '>' + esc(value) + '</textarea></label>';
+      return '<label class="fld">' + label + '<textarea name="' + esc(field.key) + '" rows="' + esc(field.rows || 3) + '"' + placeholder + required + '>' + esc(value) + '</textarea></label>';
     }
     const shown = field.array && Array.isArray(value) ? value.join(", ") : value;
-    return '<label class="fld">' + label + '<input type="' + (field.type === "number" ? "number" : "text") + '" name="' + esc(field.key) + '" value="' + esc(shown == null ? "" : shown) + '"' + (field.type === "number" ? ' step="any"' : "") + required + '></label>';
+    const type = field.type || "text";
+    const step = type === "number" ? ' step="any"' : "";
+    return '<label class="fld">' + label + '<input type="' + esc(type) + '" name="' + esc(field.key) + '" value="' + esc(shown == null ? "" : shown) + '"' + step + placeholder + required + '></label>';
+  }
+
+  function assignField(item, field, value) {
+    item[field.key] = value;
+    (field.aliases || []).forEach(alias => {
+      // Si el documento ya usaba el alias, se actualiza también; así no queda
+      // una categoría o moneda antigua coexistiendo con la nueva.
+      if (owns(item, alias)) item[alias] = value;
+    });
   }
 
   function openForm(section, id) {
@@ -355,7 +480,7 @@
       toast("Ese elemento ya no existe");
       return;
     }
-    const fields = (SCHEMAS[section] || []).map(field => fieldHTML(field, item)).join("");
+    const fields = (SCHEMAS[section] || []).map(field => fieldHTML(field, item, section)).join("");
     showModal(closeButton() + '<h2 id="mt">' + (id ? "Editar" : "Nuevo") + " " + esc(SECTIONS[section].label) + '</h2>' +
       '<form id="project-item-form" data-section="' + esc(section) + '" data-id="' + esc(id || "") + '" data-session="' + esc(currentSessionKey()) + '" class="grid" style="gap:12px">' + fields +
       '<div class="stack"><button type="submit" class="btn primary">Guardar</button><button type="button" class="btn" data-project-action="close">Cancelar</button></div></form>');
@@ -372,14 +497,119 @@
     (SCHEMAS[section] || []).forEach(field => {
       const input = form.elements[field.key];
       if (!input) return;
-      if (field.type === "checkbox") item[field.key] = input.checked;
-      else if (field.type === "number") item[field.key] = input.value === "" ? 0 : Number(input.value);
-      else if (field.array) item[field.key] = input.value.split(",").map(value => value.trim()).filter(Boolean);
-      else item[field.key] = input.value;
+      let value;
+      if (field.type === "checkbox") value = input.checked;
+      else if (field.type === "number") value = input.value === "" ? 0 : Number(input.value);
+      else if (field.array) value = input.value.split(",").map(entry => entry.trim()).filter(Boolean);
+      else value = input.value;
+      assignField(item, field, value);
     });
     const missing = (SCHEMAS[section] || []).find(field => field.required && !String(item[field.key] == null ? "" : item[field.key]).trim());
     if (missing) throw new Error("Completa el campo " + missing.label);
     return { section, id, item };
+  }
+
+  const MAINTENANCE_SCHEMA = [
+    { key: "date", aliases: ["fecha"], label: "Fecha", type: "date", required: true },
+    { key: "desc", aliases: ["descripcion", "description"], label: "Qué se hizo", type: "text", required: true, placeholder: "Cambio de aceite, reparación del techo…" },
+    { key: "provider", aliases: ["proveedor"], label: "Taller o proveedor", type: "text" },
+    { key: "cost", aliases: ["costo", "monto", "amount"], label: "Costo", type: "number", default: 0 },
+    { key: "currency", aliases: ["cur", "moneda"], label: "Moneda", type: "select", options: CURRENCIES, default: "CRC" },
+    { key: "nextDue", aliases: ["proximoServicio"], label: "Próximo servicio (fecha)", type: "date" },
+    { key: "nextNote", aliases: ["proximo"], label: "Qué toca", type: "text", placeholder: "Ej.: Revisión" }
+  ];
+
+  function localDate() {
+    const now = new Date();
+    const pad = value => String(value).padStart(2, "0");
+    return now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate());
+  }
+
+  function maintenanceValues(asset, log) {
+    const values = {
+      date: localDate(), desc: "", provider: "", cost: 0,
+      currency: currencyOf(asset), nextDue: "", nextNote: ""
+    };
+    const source = log || {};
+    MAINTENANCE_SCHEMA.forEach(field => {
+      const inherited = firstValue(source, [field.key].concat(field.aliases || []), null);
+      if (inherited !== null) values[field.key] = inherited;
+    });
+    return values;
+  }
+
+  function openMaintenance(assetId, index) {
+    if (!canEdit("activos")) {
+      toast("Solo un administrador de la familia puede editar estos datos");
+      return;
+    }
+    const asset = getItem("activos", assetId);
+    if (!asset) {
+      toast("Ese activo ya no existe");
+      return;
+    }
+    const logs = logsOf(asset);
+    const editing = index !== null && index !== undefined && String(index) !== "";
+    const logIndex = editing ? Number(index) : -1;
+    if (editing && (!Number.isInteger(logIndex) || !logs[logIndex])) {
+      toast("Ese mantenimiento ya no existe");
+      return;
+    }
+    const values = maintenanceValues(asset, editing ? logs[logIndex] : null);
+    const fields = MAINTENANCE_SCHEMA.map(field => fieldHTML(field, values, "activos")).join("");
+    showModal(closeButton() + '<h2 id="mt">' + (editing ? "Editar" : "Nuevo") + ' mantenimiento · ' + esc(nameOf(asset)) + '</h2>' +
+      '<p class="note">Anota el trabajo realizado, su costo y el siguiente servicio, si aplica.</p>' +
+      '<form id="maintenance-item-form" data-id="' + esc(asset.id) + '" data-index="' + (editing ? logIndex : "") + '" data-session="' + esc(currentSessionKey()) + '" class="grid" style="gap:12px">' + fields +
+      '<div class="stack">' + (editing ? '<button type="button" class="btn danger" data-project-action="delete-maintenance" data-id="' + esc(asset.id) + '" data-index="' + logIndex + '">Eliminar</button>' : '') +
+      '<button type="button" class="btn" data-project-action="close">Cancelar</button><button type="submit" class="btn primary">Guardar</button></div></form>');
+  }
+
+  function maintenanceFromForm(form) {
+    const asset = getItem("activos", form.dataset.id);
+    if (!asset) throw new Error("Ese activo ya no existe");
+    const logs = logsOf(asset).map(item => clone(item));
+    const editing = form.dataset.index !== "";
+    const index = editing ? Number(form.dataset.index) : -1;
+    if (editing && (!Number.isInteger(index) || !logs[index])) throw new Error("Ese mantenimiento ya no existe");
+    const log = Object.assign({}, editing ? logs[index] : {});
+    MAINTENANCE_SCHEMA.forEach(field => {
+      const input = form.elements[field.key];
+      if (!input) return;
+      const value = field.type === "number" ? (input.value === "" ? 0 : Number(input.value)) : input.value;
+      assignField(log, field, value);
+    });
+    if (!String(log.date || "").trim()) throw new Error("Completa el campo Fecha");
+    if (!String(log.desc || "").trim()) throw new Error("Completa el campo Qué se hizo");
+    if (editing) logs[index] = log;
+    else logs.push(log);
+    return { asset, logs, editing, index };
+  }
+
+  function saveMaintenance(asset, logs, message) {
+    const updated = Object.assign({}, asset, { logs });
+    // Conserva también el alias si el documento heredado lo utilizaba.
+    ["mantenimientos", "maintenance"].forEach(alias => {
+      if (owns(asset, alias)) updated[alias] = logs;
+    });
+    const session = currentSessionKey();
+    return saveItem("activos", updated).then(saved => {
+      if (!saved || currentSessionKey() !== session) return;
+      closeModal();
+      notify();
+      toast(message || "Mantenimiento guardado");
+    }).catch(error => {
+      if (currentSessionKey() === session) toast(error.message || "No se pudo guardar");
+    });
+  }
+
+  function removeMaintenance(assetId, index) {
+    if (!canEdit("activos")) return toast("Solo un administrador de la familia puede editar estos datos");
+    const asset = getItem("activos", assetId);
+    const logs = asset ? logsOf(asset) : [];
+    if (!asset || !logs[index]) return toast("Ese mantenimiento ya no existe");
+    if (!root.confirm || !root.confirm("¿Eliminar este registro de mantenimiento?")) return;
+    const next = logs.slice(0, index).concat(logs.slice(index + 1));
+    saveMaintenance(asset, next, "Mantenimiento eliminado");
   }
 
   function saveItem(section, item) {
@@ -462,6 +692,9 @@
       else if (action === "manage") openManager(section);
       else if (action === "new") openForm(section, "");
       else if (action === "edit") openForm(section, button.dataset.id);
+      else if (action === "new-maintenance") openMaintenance(button.dataset.id);
+      else if (action === "edit-maintenance") openMaintenance(button.dataset.id, button.dataset.index);
+      else if (action === "delete-maintenance") removeMaintenance(button.dataset.id, Number(button.dataset.index));
       else if (action === "reload") reload();
       else if (action === "delete") {
         if (!canEdit(section)) return toast("Solo un administrador de la familia puede editar estos datos");
@@ -477,7 +710,7 @@
 
     root.document.addEventListener("submit", event => {
       const form = event.target;
-      if (!form || form.id !== "project-item-form") return;
+      if (!form || (form.id !== "project-item-form" && form.id !== "maintenance-item-form")) return;
       event.preventDefault();
       if (form.dataset.session !== currentSessionKey()) {
         closeModal();
@@ -485,6 +718,11 @@
         return;
       }
       try {
+        if (form.id === "maintenance-item-form") {
+          const data = maintenanceFromForm(form);
+          saveMaintenance(data.asset, data.logs, data.editing ? "Mantenimiento actualizado" : "Mantenimiento guardado");
+          return;
+        }
         const data = readForm(form);
         const session = currentSessionKey();
         saveItem(data.section, data.item).then(saved => {
@@ -502,9 +740,12 @@
   }
 
   return {
-    SECTIONS, SCHEMAS, bind, items, getItem, canEdit, saveItem, removeItem, reload,
+    SECTIONS, SCHEMAS, CURRENCIES, ASSET_CATEGORIES, LIABILITY_CATEGORIES,
+    bind, items, getItem, canEdit, saveItem, removeItem, reload,
     sessionKey: currentSessionKey,
     status: () => mode, error: () => loadError, statusHTML, managerButton,
-    openManager, openForm
+    openManager, openForm, openMaintenance,
+    firstValue, currencyOf, normalizeCurrency, categoryOf, nameOf, notesOf, logsOf,
+    numberOf, toCRC, fromCRC, convert, logCurrency, categoryOptions
   };
 });

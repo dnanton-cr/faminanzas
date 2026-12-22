@@ -20,7 +20,8 @@ Hay dos versiones de reglas: `firestore.compatible.rules` conserva los permisos 
 ## Arquitectura
 - Datos operativos: `families/{fid}/{transacciones,ingresos,estados,presupuesto,config}`; mismos formatos que Finanzas_NZ. Nuevos: `config/ajustes`, campos `_ts` y `borrado` (borrado lógico).
 - Datos de las vistas de la familia: `families/{fid}/{objetivos,inversiones,activos,pasivos,clientes,proyectos,tareas,reglas}`; cada documento conserva su `id` de Firestore y los campos del formulario.
-- Montos de Contabilidad siempre en USD; el selector ₡/US$ del shell solo cambia la vista. Tasa en `config/ajustes`. Los formularios de `project-options.js` conservan los montos en CRC, igual que la maqueta, y el selector solamente cambia su presentación.
+- Montos de Contabilidad siempre en USD; el selector ₡/US$ del shell solo cambia la vista. Tasa en `config/ajustes`. Los formularios de `project-options.js` conservan la moneda de cada registro; los documentos heredados sin moneda se interpretan como CRC.
+- Activos y pasivos admiten `currency` (`CRC` o `USD`), `notes`, una categoría editable y, en activos, `logs` con el historial de mantenimientos. Se aceptan los campos heredados `n/cat/cost/val/bal/pay/end` y los alias de Gestión (`name/category/value/balance/payment`). Las categorías nuevas se guardan en los documentos y aparecen en las listas y en el reporte por categoría. Los totales convierten primero a CRC con la tasa `RATE` de la vista y luego aplican el selector de presentación.
 - Gráficos SVG propios (`charts.js`), sin Chart.js ni Tailwind. PDF BAC: pdf.js se carga bajo demanda desde cdnjs.
 - Coste gratuito: sincronización incremental (`where _ts > último`) + caché IndexedDB por familia/usuario (se borra al cerrar sesión); escrituras en lotes de 10.
 
@@ -33,7 +34,7 @@ Hay dos versiones de reglas: `firestore.compatible.rules` conserva los permisos 
 4. En Contabilidad > Ajustes, revisar personas, tasas y categorías; “Recargar todo” si hace falta.
 
 ## Pruebas
-`node --test test/access.test.mjs test/conta.test.mjs test/reuniones.test.mjs` y `node test/browser.mjs` (Playwright + Firebase simulado). La cobertura de acceso nuevo está en `node test/access-browser.mjs`.
+`node --test test/*.test.mjs` y `node test/browser.mjs` (Playwright + Firebase simulado). La cobertura de acceso está en `node test/access-browser.mjs` y la de patrimonio en `test/patrimonio.test.mjs`.
 
 ## Limitaciones conocidas
 - Reglas y extracción real de PDF no probadas contra Firebase/pdf.js reales (sin emulador/red en el entorno de desarrollo).
