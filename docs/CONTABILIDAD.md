@@ -27,6 +27,6 @@ Módulo dentro de Faminanzas: `js/conta/*` + pestaña **Contabilidad** (solo adm
 
 ## Reuniones (minutas)
 - Código: `js/reuniones/` (módulo copiado de Gestión sin cambios + `faminanzas.js`, el adaptador). Datos: `families/{fid}/meetings`; nombres de proyecto en `config/proyectos`; personas sugeridas desde `config/ajustes.personas`.
-- Admin lee y escribe; el lector no ve la pestaña (por ahora solo ve el Tablero). Reglas con validación de forma (`reunionValida`).
+- Admin lee y escribe. El lector las ve en solo lectura **solo si la familia lo permite**: interruptor en la pestaña Reuniones (lo ve el admin), guardado en `config/visibilidad.reuniones_lector` (apagado por defecto). Las reglas lo hacen cumplir, no solo la pantalla. Reglas con validación de forma (`reunionValida`).
 - Migrar las existentes (están en el proyecto nanton-hub, colección `gf_meetings`): ejecutar el script con `--reuniones-key CLAVE_NANTON_HUB.json` (simulacro primero).
 - Pruebas: `node --test test/reuniones.test.mjs` (32) y la sección REUNIONES de `test/browser.mjs`.

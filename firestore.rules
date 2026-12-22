@@ -53,7 +53,15 @@ service cloud.firestore {
                       && adminActivo(familyId);
     }
 
-    // Reuniones (minutas): lee todo miembro activo; crea, edita y borra el admin.
+    // Reuniones (minutas): las lee el admin y, si la familia lo permite
+    // (families/{fid}/config/visibilidad.reuniones_lector == true), también el lector.
+    // Crea, edita y borra solo el admin.
+    function puedeLeerReuniones(fid) {
+      let m = get(/databases/$(database)/documents/families/$(fid)/members/$(request.auth.uid)).data;
+      let v = /databases/$(database)/documents/families/$(fid)/config/visibilidad;
+      return request.auth != null && m.active == true
+        && (m.role == 'admin' || (exists(v) && get(v).data.get('reuniones_lector', false) == true));
+    }
     // Al escribir se valida la forma del documento (igual que en Gestión).
     function reunionValida() {
       let d = request.resource.data;
@@ -64,7 +72,7 @@ service cloud.firestore {
         && d.participants is list && d.participants.size() <= 30;
     }
     match /families/{familyId}/meetings/{id} {
-      allow read: if miembroActivo(familyId);
+      allow read: if puedeLeerReuniones(familyId);
       allow create, update: if adminActivo(familyId) && reunionValida();
       allow delete: if adminActivo(familyId);
     }

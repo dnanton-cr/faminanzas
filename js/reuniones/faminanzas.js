@@ -7,6 +7,8 @@ import { createStore } from "./repo.js";
 const root = window;
 let user = null, db = null, store = null, api = null, el = null;
 let extra = { projects: [], people: [] };
+let vis = { reuniones_lector: false };   // ¿los lectores de la familia ven las reuniones? (config/visibilidad)
+function cfg(n) { return db.collection("families").doc(user.familyId).collection("config").doc(n); }
 
 function colRef() { return db.collection("families").doc(user.familyId).collection("meetings"); }
 
@@ -20,10 +22,17 @@ function firestoreRepo() {
   };
 }
 
+// Interruptor de la familia: lo cambia el admin y las reglas de Firestore lo hacen cumplir.
+async function cargarVisibilidad() {
+  try {
+    const v = await cfg("visibilidad").get();
+    vis = { reuniones_lector: !!(v.exists && v.data().reuniones_lector === true) };
+  } catch (e) { vis = { reuniones_lector: false }; }
+}
+
 // Proyectos y personas de la familia: dos lecturas en total por sesión (config/proyectos y config/ajustes).
 async function cargarContexto() {
   extra = { projects: [], people: [] };
-  const cfg = (n) => db.collection("families").doc(user.familyId).collection("config").doc(n);
   try {
     const p = await cfg("proyectos").get();
     if (p.exists && Array.isArray(p.data().items)) extra.projects = p.data().items.filter((x) => x && x.id && x.title);
@@ -56,8 +65,15 @@ function parar() {
 }
 
 const FMReuniones = {
+  /** ¿Los lectores ven las reuniones en esta familia? */
+  lectorVe() { return vis.reuniones_lector === true; },
   view() {
-    return '<div id="mt-root"></div>';
+    const admin = user && user.role === "admin";
+    const sw = admin
+      ? '<label class="note" style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" id="mt-vis"' + (vis.reuniones_lector ? " checked" : "") +
+        '> Los lectores de la familia pueden ver las reuniones (solo lectura)</label>'
+      : "";
+    return sw + '<div id="mt-root"></div>';
   },
   /** ¿Ya hay una pantalla de reuniones viva en la página? (evita reconstruirla y perder lo que se escribe) */
   alive() { return !!(api && el && el.isConnected); },
@@ -72,7 +88,7 @@ const FMReuniones = {
     api = mountMeetings(el, ctx());
   },
   unmount() { parar(); },
-  stop() { parar(); if (store) { store.stop(); store = null; } extra = { projects: [], people: [] }; }
+  stop() { parar(); if (store) { store.stop(); store = null; } extra = { projects: [], people: [] }; vis = { reuniones_lector: false }; }
 };
 root.FMReuniones = FMReuniones;
 
@@ -81,10 +97,19 @@ document.addEventListener("faminanzas-role-ready", (e) => {
   if (!u || !u.familyId) return;
   if (user && user.uid !== u.uid) FMReuniones.stop();
   user = u; db = root.firebase.firestore();
-  if (location.hash === "#reuniones" && typeof root.faminanzasRender === "function") root.faminanzasRender();
+  cargarVisibilidad().then(() => { if (typeof root.faminanzasRender === "function") root.faminanzasRender(); });
+});
+document.addEventListener("change", async (e) => {
+  if (!e.target || e.target.id !== "mt-vis" || !user || user.role !== "admin") return;
+  const on = e.target.checked;
+  try {
+    await cfg("visibilidad").set({ reuniones_lector: on }, { merge: true });
+    vis = { reuniones_lector: on };
+    root.faminanzasToast && root.faminanzasToast(on ? "Los lectores ahora ven las reuniones" : "Los lectores ya no ven las reuniones");
+  } catch (err) { console.error(err); e.target.checked = !on; root.faminanzasToast && root.faminanzasToast("No se pudo guardar el cambio"); }
 });
 if (root.faminanzasUser && root.faminanzasUser.familyId) {   // el acceso ya se había resuelto
-  user = root.faminanzasUser; db = root.firebase.firestore();
+  user = root.faminanzasUser; db = root.firebase.firestore(); cargarVisibilidad();
 }
 try {
   root.firebase.auth().onAuthStateChanged((u) => { if (!u) { FMReuniones.stop(); user = null; } });

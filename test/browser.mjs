@@ -42,7 +42,7 @@ const seed = role => `
   DB['families/nz/presupuesto/2026-11'] = { mes: '2026-11', total: 700, por_persona: { Ana: 350, Luis: 350 }, por_categoria: { Supermercado: 200, Transporte: 100 } };
 })();`;
 
-async function abrir(browser, role, { reutilizar } = {}) {
+async function abrir(browser, role, { reutilizar, extra } = {}) {
   const ctx = reutilizar || await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
   const page = await ctx.newPage(); const errores = [];
   page.on('pageerror', e => errores.push('pageerror: ' + e.message));
@@ -51,6 +51,7 @@ async function abrir(browser, role, { reutilizar } = {}) {
   await page.route(/gstatic\.com\/firebasejs\/.*app-compat/, r => r.fulfill({ contentType: 'text/javascript', body: fake }));
   await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ contentType: 'text/css', body: '' }));
   await page.addInitScript(seed(role));
+  if (extra) await page.addInitScript(extra);
   page.on('pageerror', e => console.log('PE', e.message)); await page.goto(base + '/');
   await page.evaluate(() => window.__login());
   return { page, ctx, errores };
@@ -204,6 +205,10 @@ try {
   await rp.page.evaluate(() => window.faminanzasRender());
   ok((await rp.page.inputValue('.mt-ta')).includes('texto sin guardar'), 'un nuevo render de la página no borra lo que se está escribiendo');
   await shot(rp.page, '08-reuniones');
+  await rp.page.evaluate(() => { location.hash = '#reuniones'; });
+  ok(await rp.page.locator('#mt-vis').isVisible() && !(await rp.page.locator('#mt-vis').isChecked()), 'el admin ve el interruptor de visibilidad para lectores (apagado por defecto)');
+  await rp.page.check('#mt-vis'); await rp.page.waitForTimeout(200);
+  ok((await rp.page.evaluate(() => window.__DB['families/nz/config/visibilidad'])).reuniones_lector === true, 'el interruptor guarda config/visibilidad');
   await rp.page.evaluate(() => { location.hash = '#tablero'; });
   await rp.page.waitForTimeout(200);
   ok(!(await rp.page.locator('#view').innerHTML()).includes('mt-root'), 'al salir de Reuniones se desmonta');
@@ -222,6 +227,16 @@ try {
   await lec.page.evaluate(() => { location.hash = '#contabilidad'; });
   ok(!(await lec.page.locator('#view').innerText()).includes('Cargar'), 'el lector no puede abrir Contabilidad por la URL');
   ok(lec.errores.length === 0, 'lector sin errores ' + (lec.errores.length ? JSON.stringify(lec.errores) : ''));
+  console.log('LECTOR CON REUNIONES');
+  const lr = await abrir(browser, 'reader', { extra: "window.__DB['families/nz/config/visibilidad']={reuniones_lector:true}; window.__DB['families/nz/meetings/m1']={title:'Reunión semilla',date:'2026-12-18',projectIds:[],participants:[],body:'Resumen de prueba',createdAt:1,updatedAt:1};" });
+  await lr.page.waitForSelector('.nv');
+  await lr.page.waitForFunction(() => document.querySelector('#nav').innerText.includes('Reuniones'));
+  ok(!(await lr.page.locator('#nav').innerText()).includes('Contabilidad'), 'con el permiso, el lector ve Reuniones pero no Contabilidad');
+  await lr.page.click('a[href="#reuniones"]'); await lr.page.waitForSelector('.mt-card');
+  ok((await lr.page.locator('#view').innerText()).includes('Reunión semilla'), 'el lector lee las reuniones');
+  ok(await lr.page.locator('[data-mt-act="new"]').count() === 0 && await lr.page.locator('#mt-vis').count() === 0, 'el lector no puede crear ni ve el interruptor');
+  ok(lr.errores.length === 0, 'lector con reuniones sin errores ' + (lr.errores.length ? JSON.stringify(lr.errores) : ''));
+  await lr.page.close();
 } catch (e) { fallos++; console.error(e.message); }
 await browser.close(); server.close();
 process.exit(fallos ? 1 : 0);

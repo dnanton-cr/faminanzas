@@ -368,7 +368,9 @@ var viewsForRole = function () {
   if (role === 'admin') return VIEWS;
   if (role === 'reader') {
     return VIEWS.filter(function (view) {
-      return view.id === 'tablero';
+      /* El lector ve el Tablero y, si la familia lo permite (config/visibilidad), las Reuniones. */
+      return view.id === 'tablero' ||
+        (view.id === 'reuniones' && window.FMReuniones && window.FMReuniones.lectorVe());
     });
   }
   return [];
