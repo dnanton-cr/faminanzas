@@ -1,4 +1,4 @@
-// ui-cargar.js — pestaña Cargar (solo administradores): estados de cuenta en PDF, archivos CSV y gasto manual.
+// ui-cargar.js — pestaña Cargar (editores y administradores): estados de cuenta en PDF, archivos CSV y gasto manual.
 // El PDF se lee en el navegador; solo se guardan las transacciones, nunca el archivo.
 (function (root) {
   const M = root.FMConta, Core = M.Core, esc = Core.esc;
@@ -162,5 +162,5 @@
       + '<input id="cx-csv" type="file" accept=".csv,text/csv" data-cc="csv" hidden><p class="note" id="cx-csv-msg" style="margin-top:8px">Acepta fechas AAAA-MM-DD o DD/MM/AAAA y separador coma o punto y coma.</p></section>';
     return zona + revision(C) + csv + vistaCsv(C) + formGasto(C) + historial(C);
   }
-  M.registrar({ id: 'cargar', label: 'Cargar', admin: true, render });
+  M.registrar({ id: 'cargar', label: 'Cargar', write: true, render });
 })(typeof self !== 'undefined' ? self : this);

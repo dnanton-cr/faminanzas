@@ -3,6 +3,7 @@
 // Este archivo no conoce Firebase: usa ContaRepo (repo.js). La página aloja la vista con FMConta.view().
 (function (root) {
   const Core = root.ContaCore, Ch = root.ContaCharts, esc = Core.esc;
+  const Access = root.FaminanzasAccess;
 
   const C = {
     tab: 'resumen', mes: null, D: null, repo: null, user: null,
@@ -14,7 +15,8 @@
   // ── Utilidades que comparten las pestañas ──
   FMConta.cur = () => (root.faminanzasCurrency ? root.faminanzasCurrency() : 'CRC');
   FMConta.F = () => Core.formateador(FMConta.cur(), C.D ? C.D.ajustes.tasa_usd_crc : Core.DEFAULT_AJUSTES.tasa_usd_crc);
-  FMConta.puedeEscribir = () => !!(C.user && C.user.role === 'admin');
+  FMConta.puedeEscribir = () => Access ? Access.canWrite(C.user) : !!(C.user && (C.user.role === 'editor' || C.user.role === 'admin'));
+  FMConta.puedeAdministrar = () => Access ? Access.canAdmin(C.user) : !!(C.user && C.user.role === 'admin');
   FMConta.toast = m => { if (root.faminanzasToast) root.faminanzasToast(m); };
   FMConta.redraw = () => { if (root.faminanzasRender) root.faminanzasRender(); };
   FMConta.$ = (s, ctx) => (ctx || document).querySelector(s);
@@ -35,7 +37,7 @@
     return '<label class="fld" style="max-width:190px">Mes<select data-cc="mes">' + (ms.length ? ms : [m]).map(x => '<option value="' + x + '"' + (x === m ? ' selected' : '') + '>' + Core.nombreMes(x) + '</option>').join('') + '</select></label>';
   };
   FMConta.vacio = () => '<div class="card"><h2>Todavía no hay movimientos</h2><p class="sub">' +
-    (FMConta.puedeEscribir() ? 'Carga un estado de cuenta en PDF, un archivo CSV o registra un gasto en la pestaña <b>Cargar</b>.' : 'Un administrador de la familia debe cargar los primeros datos.') + '</p>' +
+    (FMConta.puedeEscribir() ? 'Carga un estado de cuenta en PDF, un archivo CSV o registra un gasto en la pestaña <b>Cargar</b>.' : 'Un editor o administrador de la familia debe cargar los primeros datos.') + '</p>' +
     (FMConta.puedeEscribir() ? '<div class="stack" style="margin-top:12px"><button class="btn primary" data-c="tab" data-v="cargar">Ir a Cargar</button></div>' : '') + '</div>';
   FMConta.registrar = t => { FMConta.tabs.push(t); };
   // Tras escribir: guarda el caché local y vuelve a dibujar.
@@ -44,11 +46,16 @@
   // ── Carga ──
   async function cargar(opts) {
     if (!C.repo) return;
+    const repo = C.repo;
     C.estado = 'cargando'; C.error = null; FMConta.redraw();
     try {
-      C.D = await C.repo.load(opts);
+      const data = await repo.load(opts);
+      // Una respuesta de una sesión anterior no debe repoblar el estado actual.
+      if (C.repo !== repo) return;
+      C.D = data;
       C.estado = 'listo';
     } catch (e) {
+      if (C.repo !== repo) return;
       console.error(e);
       C.estado = 'error';
       C.error = (e && e.code === 'permission-denied') ? 'Tu usuario no tiene permiso para leer los datos de esta familia.' : 'No se pudieron cargar los datos: ' + (e && e.message ? e.message : e);
@@ -57,25 +64,43 @@
   }
   FMConta.recargar = opts => cargar(opts);
 
+  FMConta.reset = function (clearCache) {
+    const hadUser = !!C.user;
+    C.user = null; C.D = null; C.repo = null; C.estado = 'inactivo';
+    C.error = null; C.mes = null; C.rev = null; C.csv = null;
+    if (clearCache && hadUser) {
+      try {
+        const pending = root.ContaRepo.Cache.clearAll();
+        if (pending && pending.catch) pending.catch(() => {});
+      } catch (e) { /* sin caché */ }
+    }
+  };
   FMConta.init = function (user) {
-    if (!user || !user.familyId || !root.firebase) return;
-    if (C.repo && C.user && C.user.uid === user.uid && C.user.familyId === user.familyId) { C.user = user; return; }
+    if (!user || (Access && !Access.canRead(user)) || !user.familyId || !root.firebase) {
+      FMConta.reset(true);
+      return;
+    }
+    if (C.repo && C.user && C.user.uid === user.uid && C.user.familyId === user.familyId) {
+      C.user = user;
+      return;
+    }
+    FMConta.reset(false);
     C.user = user; C.D = null; C.mes = null;
     C.repo = root.ContaRepo.create({ firebase: root.firebase, fid: user.familyId, uid: user.uid, Core });
     cargar();
   };
+  document.addEventListener('faminanzas-access-changed', e => FMConta.init(e.detail));
+  // Se conserva el evento anterior para integraciones que lo emiten directamente.
   document.addEventListener('faminanzas-role-ready', e => FMConta.init(e.detail));
-  // Al cerrar sesión se borra el caché local para no dejar datos de la familia en un equipo compartido.
-  document.addEventListener('DOMContentLoaded', () => {
-    try {
-      root.firebase.auth().onAuthStateChanged(u => {
-        if (!u && C.user) { C.user = null; C.D = null; C.repo = null; C.estado = 'inactivo'; root.ContaRepo.Cache.clearAll(); }
-      });
-    } catch (e) { /* sin Firebase (pruebas) */ }
-  });
+  if (root.faminanzasUser) FMConta.init(root.faminanzasUser);
 
   // ── Vista ──
-  function tabsVisibles() { return FMConta.tabs.filter(t => !t.admin || FMConta.puedeEscribir()); }
+  function tabsVisibles() {
+    return FMConta.tabs.filter(t =>
+      (!t.admin || FMConta.puedeAdministrar()) &&
+      (!t.write || FMConta.puedeEscribir())
+    );
+  }
   FMConta.view = function () {
     if (C.estado === 'cargando' || C.estado === 'inactivo') return '<div class="card"><h2>Cargando la contabilidad…</h2><p class="sub">Leyendo los datos de tu familia.</p></div>';
     if (C.estado === 'error') return '<div class="card"><h2>No se pudo abrir la contabilidad</h2><p class="neg">' + esc(C.error) + '</p><div class="stack" style="margin-top:12px"><button class="btn primary" data-c="reintentar">Reintentar</button></div></div>';
@@ -84,7 +109,7 @@
     const tab = tabs.find(t => t.id === C.tab);
     const nav = '<div class="seg cx-tabs" role="tablist" aria-label="Secciones de la contabilidad">' +
       tabs.map(t => '<button role="tab" data-c="tab" data-v="' + t.id + '" aria-pressed="' + (t.id === C.tab) + '">' + t.label + '</button>').join('') + '</div>';
-    const modo = FMConta.puedeEscribir() ? '' : '<p class="note">Modo consulta: solo un administrador puede cargar o cambiar datos.</p>';
+    const modo = FMConta.puedeEscribir() ? '' : '<p class="note">Modo consulta: solo un editor o administrador puede cargar o cambiar datos.</p>';
     let cuerpo;
     try { cuerpo = tab.render(C); } catch (e) { console.error(e); cuerpo = '<div class="card"><h2>Error al dibujar esta sección</h2><p class="neg">' + esc(e.message) + '</p></div>'; }
     return nav + modo + cuerpo;

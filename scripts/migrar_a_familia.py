@@ -88,8 +88,10 @@ def main():
             ref = base.collection('members').document(usr.uid)
             if ref.get().exists:
                 print(f'miembro {u.id}: ya existe'); continue
-            miembros.append((ref, {'role': 'admin' if p.get('rol') == 'admin' else 'reader',
-                                   'active': True, 'email': u.id}))
+            rol = p.get('rol', 'reader')
+            role = {'admin': 'admin', 'administrador': 'admin',
+                    'editor': 'editor', 'lector': 'reader'}.get(rol, 'reader')
+            miembros.append((ref, {'role': role, 'active': True, 'email': u.id}))
         print(f'miembros nuevos: {len(miembros)}')
 
     if not a.aplicar:

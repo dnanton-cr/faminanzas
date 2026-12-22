@@ -1,4 +1,4 @@
-// ui-ingresos.js — pestaña Ingresos y ahorros (solo administradores): aportes de cada persona, ahorros y mes de corte.
+// ui-ingresos.js — pestaña Ingresos y ahorros (editores y administradores): aportes, ahorros y mes de corte.
 (function (root) {
   const M = root.FMConta, Core = M.Core, esc = Core.esc;
   const monedas = cur => '<option value="CRC"' + (cur === 'CRC' ? ' selected' : '') + '>₡ Colones</option><option value="USD"' + (cur === 'USD' ? ' selected' : '') + '>US$ Dólares</option><option value="EUR">€ Euros</option>';
@@ -94,5 +94,5 @@
       + M.card('Ingresos de la familia', formIngreso(C) + datalistPersonas(C.D) + corte(C)) + M.card('Ingresos registrados', listaIngresos(C)) + '</section>'
       + '<section class="grid two" style="align-items:start">' + M.card('Ahorros', formAhorro(C)) + M.card('Ahorros registrados', listaAhorros(C)) + '</section>';
   }
-  M.registrar({ id: 'ingresos', label: 'Ingresos y ahorros', admin: true, render });
+  M.registrar({ id: 'ingresos', label: 'Ingresos y ahorros', write: true, render });
 })(typeof self !== 'undefined' ? self : this);
