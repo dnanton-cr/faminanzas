@@ -11,6 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="js/conta/conta.css">
+<link rel="stylesheet" href="js/reuniones/meetings.css">
 <style>
 /* Concepto: panel de control de una pequeña empresa, vestido de hogar. Verde azulado profundo para confianza, amarillo mango como única nota cálida. */
 :root{
@@ -346,6 +347,7 @@ var ICON={
  activos:'<path d="M4 21V9l8-5 8 5v12"/><path d="M9 21v-6h6v6"/>',
  clientes:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 3-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 5a3.5 3.5 0 010 7M18 14c2.4.6 3.5 2.6 3.5 6"/>',
  proyectos:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5h6v2M3 13h18"/>',
+ reuniones:'<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4M16 3v4M4 10h16M8 14h5M8 17h8"/>',
  tareas:'<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>'
 };
 var VIEWS=[
@@ -356,6 +358,7 @@ var VIEWS=[
  {id:'activos',nav:'Activos y pasivos',title:'Activos y pasivos'},
  {id:'clientes',nav:'Clientes',title:'Clientes y contactos'},
  {id:'proyectos',nav:'Proyectos',title:'Proyectos'},
+ {id:'reuniones',nav:'Reuniones',title:'Reuniones y minutas'},
  {id:'tareas',nav:'Tareas',title:'Tareas y automatización'}
 ];
 
@@ -508,9 +511,10 @@ function vTareas(){
  return '<section class="grid two" style="align-items:start"><div class="sec"><h2>Quién hace qué</h2><div class="grid">'+by+'</div></div><div class="sec"><h2>Reglas automáticas</h2><div class="card">'+rules+'</div><p class="note" style="margin-top:8px">Las reglas ahorran trabajo repetido. Las decisiones, como vender un activo o cambiar un presupuesto, siguen siendo de la familia y su asesora.</p></div></section>';
 }
 /* Contabilidad real (js/conta/*): lee families/{fid}/… de Firestore. vConta queda como respaldo con datos de ejemplo. */
+function vReuniones(){return window.FMReuniones?window.FMReuniones.view():'<div class="card"><h2>Cargando las reuniones…</h2></div>'}
 function vContabilidad(){return window.FMConta?window.FMConta.view():vConta()}
 function vTableroReader(){return window.FMConta?window.FMConta.tableroLector():'<div class="card"><h2>Resultados de la familia</h2><p class="sub">No se pudo cargar el módulo de contabilidad.</p></div>'}
-var VIEWFN={tablero:vTablero,objetivos:vObjetivos,contabilidad:vContabilidad,inversiones:vInv,activos:vActivos,clientes:vClientes,proyectos:vProy,tareas:vTareas};
+var VIEWFN={tablero:vTablero,objetivos:vObjetivos,contabilidad:vContabilidad,inversiones:vInv,activos:vActivos,clientes:vClientes,proyectos:vProy,reuniones:vReuniones,tareas:vTareas};
 
 /* ---------- Render y eventos ---------- */
 function render(){
@@ -557,7 +561,7 @@ function render(){
 
   /* La nota de "datos de ejemplo" no aplica donde se muestran datos reales de la familia. */
   var demoNote = $('#demoNote');
-  if (demoNote) demoNote.hidden = (v.id === 'contabilidad') || (user.role === 'reader' && v.id === 'tablero');
+  if (demoNote) demoNote.hidden = (v.id === 'contabilidad') || (v.id === 'reuniones') || (user.role === 'reader' && v.id === 'tablero');
 
   $('#nav').innerHTML = allowed.map(function (x) {
     return '<a class="nv" href="#' + x.id + '"' +
@@ -573,10 +577,17 @@ function render(){
       ICON.inversiones + '</svg>Para inversionistas</a>';
   }
 
-  if (user.role === 'reader' && v.id === 'tablero') {
-    $('#view').innerHTML = vTableroReader();
+  var FR = window.FMReuniones;
+  if (v.id === 'reuniones' && FR && FR.alive()) {
+    /* la pantalla de reuniones ya está abierta: no se reconstruye para no perder lo que se está escribiendo */
   } else {
-    $('#view').innerHTML = VIEWFN[v.id]();
+    if (FR) FR.unmount();
+    if (user.role === 'reader' && v.id === 'tablero') {
+      $('#view').innerHTML = vTableroReader();
+    } else {
+      $('#view').innerHTML = VIEWFN[v.id]();
+    }
+    if (v.id === 'reuniones' && FR) FR.mount();
   }
 
   document.querySelectorAll('[data-a="cur"]').forEach(function (b) {
@@ -653,6 +664,8 @@ render();
   <script src="js/conta/ui-plan.js"></script>
   <script src="js/conta/ui-proveedor.js"></script>
   <script src="js/conta/ui-ajustes.js"></script>
+  <!-- Reuniones (js/reuniones): módulo ES copiado de Gestión + adaptador a families/{fid}/meetings. -->
+  <script type="module" src="js/reuniones/faminanzas.js"></script>
   <script src="js/firebase-auth.js"></script>
   
 </body>

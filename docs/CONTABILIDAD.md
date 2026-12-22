@@ -9,7 +9,7 @@ Módulo dentro de Faminanzas: `js/conta/*` + pestaña **Contabilidad** (solo adm
 - Coste gratuito: sincronización incremental (`where _ts > último`) + caché IndexedDB por familia/usuario (se borra al cerrar sesión); escrituras en lotes de 10.
 
 ## Orden de despliegue
-1. Fusionar `firestore.rules.contabilidad` en las reglas publicadas (sin reglas abiertas).
+1. Publicar `firestore.rules` (reglas completas: legado + familias + reuniones, sin reglas abiertas).
 2. Publicar el repo (GitHub Pages/Vercel). Probar con el admin.
 3. Migrar datos (simulacro primero):
    `python scripts/migrar_a_familia.py --key service-account.json --familia nz` y luego `--aplicar`.
@@ -24,3 +24,9 @@ Módulo dentro de Faminanzas: `js/conta/*` + pestaña **Contabilidad** (solo adm
 - Plan fijo a 2027; solo PDFs BAC; `upload.py --familia` no se portó.
 - Ids de transacciones con montos enteros pueden diferir entre Python y JS (`7500.0` vs `7500`).
 - Las demás vistas de Faminanzas siguen con datos de demostración.
+
+## Reuniones (minutas)
+- Código: `js/reuniones/` (módulo copiado de Gestión sin cambios + `faminanzas.js`, el adaptador). Datos: `families/{fid}/meetings`; nombres de proyecto en `config/proyectos`; personas sugeridas desde `config/ajustes.personas`.
+- Admin lee y escribe; el lector no ve la pestaña (por ahora solo ve el Tablero). Reglas con validación de forma (`reunionValida`).
+- Migrar las existentes (están en el proyecto nanton-hub, colección `gf_meetings`): ejecutar el script con `--reuniones-key CLAVE_NANTON_HUB.json` (simulacro primero).
+- Pruebas: `node --test test/reuniones.test.mjs` (32) y la sección REUNIONES de `test/browser.mjs`.

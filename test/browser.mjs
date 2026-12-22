@@ -37,6 +37,8 @@ const seed = role => `
   DB['families/nz/ingresos/i1'] = { persona: 'Ana', proyecto: 'Salario', tipo: 'recurrente', moneda: 'CRC', monto: 850000, monto_usd: 1666.67, _ts: ts(1) };
   DB['families/nz/ingresos/i2'] = { persona: 'Luis', proyecto: 'Salario', tipo: 'recurrente', moneda: 'CRC', monto: 1150000, monto_usd: 2254.9, _ts: ts(2) };
   DB['families/nz/config/ajustes'] = { personas: { '9704': 'Ana' }, tasa_usd_crc: 510, tasa_eur_usd: 1.08, otros_nombre: 'Otros', categorias: [{ nombre: 'Supermercado', keywords: ['comercio 0'] }, { nombre: 'Transporte', keywords: ['uber'] }] };
+  DB['families/nz/meetings/m1'] = { title: 'Reunión semilla', date: '2026-12-18', projectIds: ['faminanzas'], participants: ['Daniel'], body: ':::resumen\\nResumen de prueba\\n:::\\n\\n- [ ] pendiente uno', createdAt: 1, updatedAt: 1 };
+  DB['families/nz/config/proyectos'] = { items: [{ id: 'faminanzas', title: 'Faminanzas piloto' }] };
   DB['families/nz/presupuesto/2026-11'] = { mes: '2026-11', total: 700, por_persona: { Ana: 350, Luis: 350 }, por_categoria: { Supermercado: 200, Transporte: 100 } };
 })();`;
 
@@ -49,7 +51,7 @@ async function abrir(browser, role, { reutilizar } = {}) {
   await page.route(/gstatic\.com\/firebasejs\/.*app-compat/, r => r.fulfill({ contentType: 'text/javascript', body: fake }));
   await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ contentType: 'text/css', body: '' }));
   await page.addInitScript(seed(role));
-  await page.goto(base + '/');
+  page.on('pageerror', e => console.log('PE', e.message)); await page.goto(base + '/');
   await page.evaluate(() => window.__login());
   return { page, ctx, errores };
 }
@@ -186,11 +188,33 @@ try {
   ok(l2.l.tx === 1 && l2.d === 'CAMBIO REMOTO', 'cambio hecho en otro dispositivo llega con 1 sola lectura');
   await seg.page.close();
 
+  console.log('REUNIONES');
+  const rp = await abrir(browser, 'admin', { reutilizar: ctx });
+  await rp.page.waitForSelector('.nv'); await rp.page.click('a[href="#reuniones"]'); await rp.page.waitForSelector('.mt-card');
+  let tr = await rp.page.locator('#view').innerText();
+  ok(tr.includes('Reunión semilla') && tr.includes('Resumen de prueba'), 'lista de reuniones con la migrada de families/nz/meetings');
+  ok(!(await rp.page.locator('#demoNote').isVisible()), 'sin nota de maqueta en Reuniones');
+  await rp.page.click('[data-mt-act="new"]'); await rp.page.waitForSelector('.mt-title');
+  await rp.page.fill('.mt-title', 'Reunión creada en la prueba');
+  await rp.page.fill('.mt-ta', ':::resumen\nSe acordó algo\n:::\n\n- [ ] tarea nueva');
+  await rp.page.click('[data-mt-act="save"]'); await rp.page.waitForTimeout(400);
+  const guardada = await rp.page.evaluate(() => Object.entries(window.__DB).find(([k, v]) => k.startsWith('families/nz/meetings/') && v.title === 'Reunión creada en la prueba'));
+  ok(guardada && guardada[1].body.includes('tarea nueva') && guardada[1].createdBy, 'reunión nueva guardada en families/nz/meetings con autor');
+  await rp.page.fill('.mt-ta', ':::resumen\nSe acordó algo\n:::\n\n- [ ] tarea nueva\n- texto sin guardar');
+  await rp.page.evaluate(() => window.faminanzasRender());
+  ok((await rp.page.inputValue('.mt-ta')).includes('texto sin guardar'), 'un nuevo render de la página no borra lo que se está escribiendo');
+  await shot(rp.page, '08-reuniones');
+  await rp.page.evaluate(() => { location.hash = '#tablero'; });
+  await rp.page.waitForTimeout(200);
+  ok(!(await rp.page.locator('#view').innerHTML()).includes('mt-root'), 'al salir de Reuniones se desmonta');
+  ok(rp.errores.length === 0, 'reuniones sin errores ' + (rp.errores.length ? JSON.stringify(rp.errores) : ''));
+  await rp.page.close();
+
   console.log('LECTOR');
   const lec = await abrir(browser, 'reader');
   await lec.page.waitForSelector('.nv');
   const nav = await lec.page.locator('#nav').innerText();
-  ok(!nav.includes('Contabilidad') && nav.includes('Tablero'), 'el lector solo ve el Tablero');
+  ok(!nav.includes('Contabilidad') && !nav.includes('Reuniones') && nav.includes('Tablero'), 'el lector solo ve el Tablero');
   await lec.page.waitForFunction(() => document.querySelector('#view').innerText.includes('Ingresos del mes'));
   const tl = await lec.page.locator('#view').innerText();
   ok(tl.includes('Vista de consulta') && !tl.includes('Maqueta'), 'Tablero del lector con datos reales y sin nota de maqueta');
