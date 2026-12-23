@@ -512,7 +512,8 @@ var ICON={
  proyectos:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5h6v2M3 13h18"/>',
  personas:'<circle cx="9" cy="8" r="3"/><path d="M3 20c0-4 2.5-6 6-6s6 2 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15 20c0-3 1.5-5 4-5s3 2 3 5"/>',
  reuniones:'<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4M16 3v4M4 10h16M8 14h5M8 17h8"/>',
- tareas:'<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>'
+ tareas:'<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
+ familia:'<circle cx="12" cy="8" r="3"/><path d="M5 21v-3a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v3M3 21h18"/>'
 };
 var VIEWS=[
  {id:'tablero',nav:'Tablero',title:'Resultados de la familia'},
@@ -524,26 +525,27 @@ var VIEWS=[
  {id:'proyectos',nav:'Proyectos',title:'Proyectos'},
  {id:'personas',nav:'Personas',title:'Personas de la familia'},
  {id:'reuniones',nav:'Reuniones',title:'Reuniones y minutas'},
- {id:'tareas',nav:'Tareas',title:'Tareas y automatización'}
+ {id:'tareas',nav:'Tareas',title:'Tareas y automatización'},
+ {id:'familia',nav:'Familia y permisos',title:'Familia y permisos'}
 ];
 var PROJECT_VIEWS={objetivos:true,inversiones:true,activos:true,clientes:true,proyectos:true,personas:true,tareas:true};
 
 var viewsForRole = function () {
   var user = window.faminanzasUser;
-  /* Sin sesión, o con una sesión que no tiene membresía activa, se muestra la maqueta. */
-  if (!user || user.isDemo || Access.normalizeRole(user.role) === 'demo') return VIEWS;
+  if (!user || user.isDemo || Access.normalizeRole(user.role) === 'demo') {
+    return VIEWS.filter(function (view) { return view.id !== 'familia'; });
+  }
   var role = Access.normalizeRole(user.role);
-  if (role === 'admin' || role === 'editor') {
+  if (role === 'admin') return VIEWS;
+  if (role === 'editor') {
     return VIEWS.filter(function (view) {
+      if (view.id === 'familia') return false;
       if (view.id !== 'reuniones') return true;
-      // El backend compatible permite admin siempre o lectura con visibilidad activa.
-      return Access.canWrite(user) || (window.FMReuniones && window.FMReuniones.lectorVe());
+      return window.FMReuniones && window.FMReuniones.lectorVe();
     });
   }
   if (role === 'reader') {
     return VIEWS.filter(function (view) {
-      /* Los lectores consultan las vistas de la familia, pero nunca editan.
-         Contabilidad operativa sigue reservada a editores y administradores. */
       return view.id === 'tablero' || PROJECT_VIEWS[view.id] ||
         (view.id === 'reuniones' && window.FMReuniones && window.FMReuniones.lectorVe());
     });
@@ -872,7 +874,11 @@ function vTablero(){
  if(!Access.isDemo(u))return '<div class="card"><h2>No tienes acceso al tablero</h2></div>';
  return vTableroDemo();
 }
-var VIEWFN={tablero:vTablero,objetivos:vObjetivos,contabilidad:vContabilidad,inversiones:vInv,activos:vActivos,clientes:vClientes,proyectos:vProy,personas:vPersonas,reuniones:vReuniones,tareas:vTareas};
+function vFamilia(){
+ if(window.FaminanzasFamilyAdmin)return window.FaminanzasFamilyAdmin.view();
+ return '<section class="card"><h2>Familia y permisos</h2><p class="note">El módulo de administración no está disponible.</p></section>';
+}
+var VIEWFN={tablero:vTablero,objetivos:vObjetivos,contabilidad:vContabilidad,inversiones:vInv,activos:vActivos,clientes:vClientes,proyectos:vProy,personas:vPersonas,reuniones:vReuniones,tareas:vTareas,familia:vFamilia};
 
 /* ---------- Render y eventos ---------- */
 function render(){
@@ -904,7 +910,7 @@ function render(){
   var demoNote = $('#demoNote');
   if (demoNote) demoNote.hidden = !demo;
   var familyLabel = document.querySelector('.top .eyebrow');
-  if (familyLabel) familyLabel.textContent = demo ? 'Familia Rojas Mora' : 'Familia ' + (user.familyId || '');
+  if (familyLabel) familyLabel.textContent = demo ? 'Familia Rojas Mora' : (user.familyName ? user.familyName : 'Familia ' + (user.familyId || ''));
   document.querySelectorAll('[data-a="advisor"], [data-a="report"]').forEach(function (button) { button.hidden = !demo; });
 
   $('#nav').innerHTML = allowed.map(function (x) {
@@ -923,10 +929,15 @@ function render(){
   }
 
   var FR = window.FMReuniones;
-  if (!demo && v.id === 'reuniones' && FR && FR.alive()) {
-    /* No se reconstruye una pantalla abierta para no perder lo que se está escribiendo. */
+  var FA = window.FaminanzasFamilyAdmin;
+  var keepMeetings = !demo && v.id === 'reuniones' && FR && FR.alive();
+  var keepFamily = !demo && v.id === 'familia' && FA && FA.alive();
+  if (keepMeetings || keepFamily) {
+    if (!keepMeetings && FR) FR.unmount();
+    if (!keepFamily && FA) FA.unmount();
   } else {
     if (FR) FR.unmount();
+    if (FA) FA.unmount();
     var content = '';
     if (!demo && PROJECT_VIEWS[v.id]) {
       var P = window.FaminanzasProjects;
@@ -935,6 +946,7 @@ function render(){
     if (!content) content = VIEWFN[v.id]();
     $('#view').innerHTML = content;
     if (!demo && v.id === 'reuniones' && FR) FR.mount();
+    if (!demo && v.id === 'familia' && FA) FA.mount();
   }
 
   document.querySelectorAll('[data-a="cur"]').forEach(function (b) {
@@ -1019,6 +1031,7 @@ render();
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-functions-compat.js"></script>
   <!-- Contabilidad (js/conta): cada archivo depende solo de los anteriores. Va antes del acceso para oír "faminanzas-role-ready". -->
   <script src="js/conta/parser-bac.js"></script>
   <script src="js/conta/plan-core.js"></script>
@@ -1035,6 +1048,7 @@ render();
   <script src="js/conta/ui-ajustes.js"></script>
   <!-- Reuniones (js/reuniones): módulo ES copiado de Gestión + adaptador a families/{fid}/meetings. -->
   <script type="module" src="js/reuniones/faminanzas.js"></script>
+  <script src="js/family-admin.js"></script>
   <script src="js/firebase-auth.js"></script>
   
 </body>

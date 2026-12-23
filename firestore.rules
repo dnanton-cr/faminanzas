@@ -62,20 +62,11 @@ service cloud.firestore {
           && m.data.get('active', false) == true
           && (m.data.get('role', '') in ['admin', 'administrador']);
     }
-    function esEditorFamiliaCheck(fid) {
-      let m = get(miembroRef(fid));
-      return m != null
-          && m.data.get('active', false) == true
-          && (m.data.get('role', '') in ['editor', 'admin', 'administrador']);
-    }
     function esMiembroActivo(fid) {
       return autenticado() && esMiembroActivoCheck(fid);
     }
     function esAdminFamilia(fid) {
       return autenticado() && esAdminFamiliaCheck(fid);
-    }
-    function esEditorFamilia(fid) {
-      return autenticado() && esEditorFamiliaCheck(fid);
     }
 
     // Compatibilidad legada solo para la familia predeterminada nz y con los
@@ -101,16 +92,8 @@ service cloud.firestore {
     function esColeccionProyecto(col) {
       return col in ['objetivos', 'inversiones', 'activos', 'pasivos', 'clientes', 'proyectos', 'personas', 'tareas', 'reglas'];
     }
-    function esConfigOperativa(id) {
-      // Ajustes, visibilidad y proyectos son administración; estos documentos son datos operativos.
-      return id in ['ahorros', 'ingresos', 'plan2027'];
-    }
     function puedeEscribirConta(fid, col, id) {
-      return esColeccionConta(col) && (
-        (col != 'config' && esEditorFamilia(fid)) ||
-        (col == 'config' && esAdminFamilia(fid)) ||
-        (col == 'config' && esConfigOperativa(id) && esEditorFamilia(fid))
-      );
+      return esColeccionConta(col) && esAdminFamilia(fid);
     }
 
     // Validación ligera compatible con esquemas heredados y claves dinámicas
@@ -151,14 +134,24 @@ service cloud.firestore {
           || (('_ts' in resource.data) && data._ts == resource.data._ts);
     }
 
+    match /families/{familyId} {
+      allow read: if esMiembroActivo(familyId);
+      allow create, update, delete: if false;
+    }
+
+    match /userFamilies/{uid}/families/{familyId} {
+      allow read: if autenticado() && request.auth.uid == uid;
+      allow create, update, delete: if false;
+    }
+
     // Cada quien lee su propio perfil; el admin de la familia puede leer el directorio para vincular personas. Nadie escribe membresías desde el cliente.
     match /families/{familyId}/members/{userId} {
       allow read: if autenticado() && (request.auth.uid == userId || esAdminFamilia(familyId));
       allow write: if false;
     }
 
-    // Contabilidad: lee todo miembro activo con un rol válido. Editores y administradores
-    // escriben datos operativos; la configuración sensible queda solo para administradores.
+    // Contabilidad: lee todo miembro activo con un rol válido. Solo los administradores
+    // escriben datos operativos y la configuración sensible.
     match /families/{familyId}/{col}/{id} {
       allow read: if esColeccionConta(col) && esMiembroActivo(familyId);
       allow create: if puedeEscribirConta(familyId, col, id)
@@ -182,7 +175,7 @@ service cloud.firestore {
 
     // Reuniones (minutas): las leen los editores y administradores activos y, si la familia lo permite
     // (families/{fid}/config/visibilidad.reuniones_lector == true), también los lectores activos.
-    // Crea, edita y borra un editor o un administrador; se valida la forma del documento.
+    // Crea, edita y borra solo un administrador; se valida la forma del documento.
     function puedeLeerReuniones(fid) {
       let m = get(miembroRef(fid));
       let v = /databases/$(database)/documents/families/$(fid)/config/visibilidad;
@@ -203,8 +196,8 @@ service cloud.firestore {
     }
     match /families/{familyId}/meetings/{id} {
       allow read: if puedeLeerReuniones(familyId);
-      allow create, update: if esEditorFamilia(familyId) && reunionValida(request.resource.data);
-      allow delete: if esEditorFamilia(familyId);
+      allow create, update: if esAdminFamilia(familyId) && reunionValida(request.resource.data);
+      allow delete: if esAdminFamilia(familyId);
     }
 
     // Cualquier otra ruta: cerrada por defecto.
