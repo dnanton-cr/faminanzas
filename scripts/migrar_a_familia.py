@@ -26,6 +26,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--key', required=True)
     ap.add_argument('--familia', default='nz')
+    ap.add_argument('--nombre', help='nombre visible de la familia')
     ap.add_argument('--aplicar', action='store_true')
     ap.add_argument('--sin-miembros', action='store_true')
     ap.add_argument('--reuniones-key', help='clave de cuenta de servicio del proyecto nanton-hub (opcional)')
@@ -34,7 +35,8 @@ def main():
     firebase_admin.initialize_app(credentials.Certificate(a.key))
     db = firestore.client()
     base = db.collection('families').document(a.familia)
-    ops = []  # (ref, data)
+    family_data = base.get().to_dict() or {}
+    ops = [(base, {'name': a.nombre or family_data.get('name') or a.familia})]  # (ref, data)
 
     for col in COLS:
         n = 0
@@ -78,6 +80,7 @@ def main():
         print(f'config/proyectos: {len(proyectos)} proyectos (para mostrar los nombres)')
 
     miembros = []
+    indices = []
     if not a.sin_miembros:
         for u in db.collection('usuarios').stream():
             p = u.to_dict() or {}
@@ -86,25 +89,34 @@ def main():
             except Exception:
                 print(f'miembro {u.id}: aún no ha iniciado sesión con Google (se omite)'); continue
             ref = base.collection('members').document(usr.uid)
-            if ref.get().exists:
-                print(f'miembro {u.id}: ya existe'); continue
             rol = p.get('rol', 'reader')
-            role = {'admin': 'admin', 'administrador': 'admin',
+            role = {'admin': 'admin', 'administrador': 'admin', 'administrator': 'admin',
                     'editor': 'editor', 'lector': 'reader'}.get(rol, 'reader')
-            miembros.append((ref, {'role': role, 'active': True, 'email': u.id}))
-        print(f'miembros nuevos: {len(miembros)}')
+            active = True
+            if ref.get().exists:
+                print(f'miembro {u.id}: ya existe')
+                current = ref.get().to_dict() or {}
+                role = {'admin': 'admin', 'administrador': 'admin', 'administrator': 'admin',
+                        'editor': 'editor', 'lector': 'reader', 'reader': 'reader'}.get(current.get('role', role), role)
+                active = current.get('active', False) is True
+            else:
+                miembros.append((ref, {'role': role, 'active': True, 'email': u.id}))
+            index_ref = db.collection('userFamilies').document(usr.uid).collection('families').document(a.familia)
+            if not index_ref.get().exists:
+                indices.append((index_ref, {'familyId': a.familia, 'role': role, 'active': active}))
+        print(f'miembros nuevos: {len(miembros)}; índices nuevos: {len(indices)}')
 
     if not a.aplicar:
-        print(f'\nSIMULACRO: {len(ops)} documentos + {len(miembros)} miembros. Usa --aplicar para escribir.')
+        print(f'\nSIMULACRO: {len(ops)} documentos + {len(miembros)} miembros + {len(indices)} índices. Usa --aplicar para escribir.')
         return
 
-    todo = ops + miembros
+    todo = ops + miembros + indices
     for i in range(0, len(todo), 400):
         b = db.batch()
         for ref, data in todo[i:i + 400]:
             b.set(ref, data, merge=True)
         b.commit()
-    print(f'Escritos {len(todo)} documentos en families/{a.familia}.')
+    print(f'Escritos {len(todo)} documentos para families/{a.familia} y userFamilies.')
     origen = {c: db.collection(c) for c in COLS}
     if a.reuniones_key:
         origen['meetings'] = hdb.collection('gf_meetings')

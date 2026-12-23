@@ -2,7 +2,7 @@
 // Imita lo mínimo que usa Faminanzas: auth con Google, Firestore (get/set/update/delete/add/batch/where/orderBy).
 (function () {
   const DB = (window.__DB = window.__DB || {});       // ruta del documento → datos
-  const STATS = (window.__STATS = { reads: 0, writes: 0, maxBatch: 0 });
+  const STATS = (window.__STATS = { reads: 0, writes: 0, maxBatch: 0, calls: [] });
   let tick = 0;
   class Timestamp { constructor(s, n) { this.seconds = s; this.nanoseconds = n; } }
   const SERVER = { __ts: true }, DEL = { __del: true };
@@ -89,6 +89,14 @@
     signOut: async () => { user = null; listeners.forEach(cb => cb(null)); }
   });
   auth.GoogleAuthProvider = function () {};
-  window.firebase = { apps: [], initializeApp() { this.apps.push({}); }, auth, firestore };
+  const functions = () => ({
+    httpsCallable: name => async data => {
+      STATS.calls.push({ name, data: clone(data) });
+      const handlers = window.__FUNCTION_HANDLERS || {};
+      if (typeof handlers[name] === 'function') return handlers[name](data);
+      return { data: {} };
+    }
+  });
+  window.firebase = { apps: [], initializeApp() { this.apps.push({}); }, auth, firestore, functions };
   window.__login = () => { user = window.__USER; listeners.forEach(cb => cb(user)); };
 })();
