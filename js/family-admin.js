@@ -31,11 +31,12 @@
     return error && error.message ? error.message : "No se pudo completar la operación.";
   }
 
-  function callable(name, data) {
-    if (!root.firebase || typeof root.firebase.functions !== "function") {
-      return Promise.reject(new Error("El servicio de familias no está disponible."));
-    }
-    return root.firebase.functions().httpsCallable(name)(data);
+  const Repo = () => root.FaminanzasFamilyRepo;
+  const ROLE_NAMES = { reader: "Lector", editor: "Editor", admin: "Administrador" };
+
+  function authUser() {
+    const auth = root.firebase && root.firebase.auth && root.firebase.auth();
+    return Object.assign({}, currentUser(), { displayName: auth && auth.currentUser ? auth.currentUser.displayName : "" });
   }
 
   function closeModal() {
@@ -90,46 +91,51 @@
     return '<div id="family-admin-root"><p class="note">Cargando la administración de la familia...</p></div>';
   }
 
-  function render(host, user, familySnapshot, membersSnapshot) {
+  function render(host, user, familySnapshot, membersSnapshot, pending) {
     const family = familySnapshot.exists ? familySnapshot.data() || {} : {};
-    const members = membersSnapshot.docs.map(doc => Object.assign({ uid: doc.id }, doc.data() || {}));
-    const rows = members.length ? members.map(member => {
-      const memberId = String(member.uid || "");
-      const name = member.displayName || member.name || member.n || member.email || memberId;
+    const members = membersSnapshot.docs.map(doc => Object.assign({}, doc.data() || {}, { uid: doc.id }));
+    const rows = members.map(member => {
+      const name = member.displayName || member.name || member.email || member.uid;
       const role = Access.normalizeRole(member.role) || "reader";
+      const self = member.uid === user.uid;
+      const lock = self ? " disabled" : "";
       return `<tr>
-        <td>${esc(name)}<div class="note">${esc(member.email || memberId)}</div></td>
-        <td><select data-family-role aria-label="Rol de ${esc(name)}">${roleOptions(role)}</select></td>
-        <td><input type="checkbox" data-family-active aria-label="Miembro activo ${esc(name)}"${member.active === true ? " checked" : ""}></td>
-        <td><button class="btn sm" type="button" data-family-action="save-member" data-member-id="${esc(memberId)}">Guardar</button></td>
+        <td>${esc(name)}${self ? ' <span class="chip brand">Tú</span>' : ""}<div class="note">${esc(member.email || member.uid)}</div></td>
+        <td><select data-family-role aria-label="Rol de ${esc(name)}"${lock}>${roleOptions(role)}</select></td>
+        <td><input type="checkbox" data-family-active aria-label="Cuenta activa de ${esc(name)}"${member.active === true ? " checked" : ""}${lock}></td>
+        <td>${self ? "" : `<button class="btn sm" type="button" data-family-action="save-member" data-member-id="${esc(member.uid)}">Guardar</button>`}</td>
       </tr>`;
-    }).join("") : '<tr><td colspan="4" class="note">Todavía no hay integrantes.</td></tr>';
+    }).join("") || '<tr><td colspan="4" class="note">Todavía no hay integrantes.</td></tr>';
+    const waiting = pending.length ? '<div class="list">' + pending.map(inv => `<div class="row"><div>${esc(inv.email)}<small>${esc(ROLE_NAMES[inv.role] || inv.role)} · pendiente de aceptar</small></div><button class="btn sm" type="button" data-family-action="cancel-invite" data-invite-id="${esc(inv.id)}">Cancelar</button></div>`).join("") + "</div>" : '<p class="note">No hay invitaciones pendientes.</p>';
     host.innerHTML = `
       <section class="card">
         <h2>Datos de la familia</h2>
         <form id="family-name-form" class="stack" style="margin-top:8px">
           <label class="fld">Nombre
-            <input name="name" required maxlength="120" value="${esc(family.name || user.familyId)}">
+            <input name="name" required maxlength="120" value="${esc(family.name || user.familyName || user.familyId)}">
           </label>
           <button class="btn primary" type="submit">Guardar nombre</button>
         </form>
       </section>
       <section class="card">
-        <h2>Invitar integrante</h2>
-        <p class="note">La persona debe tener una cuenta Google o Firebase con correo verificado.</p>
+        <h2>Nuevo integrante</h2>
+        <p class="note">Escribe su correo de Google. Cuando entre a Faminanzas con ese correo verá la invitación y podrá aceptarla. La app no envía correos: avísale tú.</p>
         <form id="family-invite-form" class="stack" style="margin-top:8px">
           <label class="fld">Correo
-            <input name="email" type="email" required maxlength="320" autocomplete="off">
+            <input name="email" type="email" required maxlength="254" autocomplete="off">
           </label>
           <label class="fld">Permiso
             <select name="role">${roleOptions("reader")}</select>
           </label>
           <button class="btn primary" type="submit">Invitar</button>
         </form>
+        <h3 style="margin:14px 0 4px;font-size:14px">Invitaciones pendientes</h3>
+        ${waiting}
       </section>
       <section class="card">
-        <h2>Permisos por integrante</h2>
-        <p class="note">Los lectores y editores son de solo lectura. Un administrador puede gestionar la familia.</p>
+        <h2>Cuentas y permisos</h2>
+        <p class="note"><b>Lector</b>: consulta la familia, sin Contabilidad. <b>Editor</b>: además consulta Contabilidad. <b>Administrador</b>: edita todo y maneja las cuentas. Desactiva una cuenta para quitarle el acceso.</p>
+        ${user.familyId === "nz" ? '<p class="note">En esta familia, borra además el perfil antiguo de Finanzas_NZ (colección <b>usuarios</b> en Firebase): desactivar aquí no quita ese acceso.</p>' : ""}
         <div class="scroll" style="margin-top:8px">
           <table class="tbl">
             <thead><tr><th>Integrante</th><th>Rol</th><th>Activo</th><th></th></tr></thead>
@@ -138,6 +144,51 @@
         </div>
       </section>
     `;
+  }
+
+  // Invitaciones recibidas: se muestran en el panel de acceso a quien inicia sesión.
+  let inviteKey = null;
+  let received = [];
+  async function loadMyInvites(force) {
+    const user = currentUser();
+    const box = root.document.getElementById("family-invitations");
+    if (!box) return;
+    const key = user && user.authenticated !== false && user.uid && user.email ? user.uid : "";
+    if (!force && key === inviteKey) return;
+    inviteKey = key;
+    received = [];
+    box.hidden = true;
+    box.innerHTML = "";
+    if (!key || !Repo()) return;
+    try {
+      const found = await Repo().myInvites(user);
+      if (inviteKey !== key) return;
+      received = found;
+    } catch (error) {
+      console.warn("No se pudieron leer las invitaciones:", error);
+      return;
+    }
+    box.hidden = !received.length;
+    box.innerHTML = received.map(inv => `<div class="row"><div>Te invitaron a <b>${esc(inv.familyName)}</b><small>Invita: ${esc(inv.invitedByEmail || "desconocido")} · Permiso: ${esc(ROLE_NAMES[inv.role] || inv.role)}. Acepta solo si conoces a quien invita.</small></div><div class="stack"><button class="btn primary sm" type="button" data-family-action="accept-invite" data-invite-id="${esc(inv.id)}">Aceptar</button><button class="btn sm" type="button" data-family-action="reject-invite" data-invite-id="${esc(inv.id)}">Rechazar</button></div></div>`).join("");
+  }
+
+  async function answerInvite(button, accept) {
+    const inv = received.find(item => item.id === button.dataset.inviteId);
+    if (!inv) return;
+    button.disabled = true;
+    try {
+      if (accept) {
+        await Repo().acceptInvite(authUser(), inv);
+        if (root.FaminanzasAuth) await root.FaminanzasAuth.refreshFamilies(inv.familyId);
+        toast(`Ya formas parte de ${inv.familyName}.`);
+      } else {
+        await Repo().cancelInvite(inv.id);
+      }
+      await loadMyInvites(true);
+    } catch (error) {
+      toast(errorMessage(error));
+      if (button.isConnected) button.disabled = false;
+    }
   }
 
   async function mount() {
@@ -151,12 +202,12 @@
     try {
       const database = root.firebase.firestore();
       const familyRef = database.collection("families").doc(user.familyId);
-      const results = await Promise.all([familyRef.get(), familyRef.collection("members").get()]);
+      const results = await Promise.all([familyRef.get(), familyRef.collection("members").get(), Repo().familyInvites(user.familyId)]);
       if (expectedGeneration !== generation || accessKey() !== expectedKey || !host.isConnected) return;
-      render(host, user, results[0], results[1]);
+      render(host, user, results[0], results[1], results[2]);
     } catch (error) {
       if (expectedGeneration !== generation || !host.isConnected) return;
-      host.innerHTML = `<p class="neg">${esc(errorMessage(error))}</p>`;
+      host.innerHTML = `<p class="neg">${esc(error && error.code === "permission-denied" ? "Firestore negó el acceso: falta publicar las reglas nuevas." : errorMessage(error))}</p>`;
     }
   }
 
@@ -178,10 +229,10 @@
     const button = form.querySelector('button[type="submit"]');
     if (button) button.disabled = true;
     try {
-      const result = await callable("createFamily", { name: form.elements.name.value });
+      const result = await Repo().createFamily(authUser(), form.elements.name.value);
       closeModal();
-      if (root.FaminanzasAuth) await root.FaminanzasAuth.refreshFamilies(result.data.familyId);
-      toast(`Familia ${result.data.name} creada. Quedaste como administrador.`);
+      if (root.FaminanzasAuth) await root.FaminanzasAuth.refreshFamilies(result.familyId);
+      toast(`Familia ${result.name} creada. Quedaste como administrador.`);
     } catch (error) {
       toast(errorMessage(error));
     } finally {
@@ -195,8 +246,8 @@
     const button = form.querySelector('button[type="submit"]');
     if (button) button.disabled = true;
     try {
-      const result = await callable("renameFamily", { familyId: user.familyId, name: form.elements.name.value });
-      toast(`Nombre de la familia actualizado a ${result.data.name}.`);
+      const name = await Repo().renameFamily(user.familyId, form.elements.name.value);
+      toast(`Nombre de la familia actualizado a ${name}.`);
       await refreshFamily(user);
     } catch (error) {
       toast(errorMessage(error));
@@ -211,13 +262,14 @@
     const button = form.querySelector('button[type="submit"]');
     if (button) button.disabled = true;
     try {
-      const result = await callable("inviteMember", {
-        familyId: user.familyId,
-        email: form.elements.email.value,
-        role: form.elements.role.value
-      });
+      const wanted = String(form.elements.email.value).trim().toLowerCase();
+      const existing = await root.firebase.firestore().collection("families").doc(user.familyId).collection("members").get();
+      if (existing.docs.some(doc => String(doc.data().email || "").toLowerCase() === wanted)) {
+        throw new Error("Esa persona ya es integrante. Cambia su rol o actívala en la tabla.");
+      }
+      const email = await Repo().invite(user, user.familyId, user.familyName, wanted, form.elements.role.value);
       form.reset();
-      toast(`${result.data.email} fue agregado como ${result.data.role}.`);
+      toast(`Invitación creada para ${email}.`);
       await mount();
     } catch (error) {
       toast(errorMessage(error));
@@ -235,9 +287,8 @@
     const active = row.querySelector("[data-family-active]").checked;
     button.disabled = true;
     try {
-      await callable("updateMember", { familyId: user.familyId, memberId, role, active });
+      await Repo().updateMember(user, user.familyId, memberId, { role, active });
       toast("Permisos del integrante actualizados.");
-      if (user.uid === memberId && root.FaminanzasAuth) await root.FaminanzasAuth.refreshFamilies(user.familyId);
       await mount();
     } catch (error) {
       toast(errorMessage(error));
@@ -249,6 +300,7 @@
   root.FaminanzasFamilyAdmin = { view, mount, unmount, alive, openCreateFamily };
 
   if (root.document) {
+    root.document.addEventListener("faminanzas-access-changed", function () { loadMyInvites(false); });
     root.document.addEventListener("submit", async function (event) {
       const form = event.target;
       if (!form || !form.id) return;
@@ -269,6 +321,12 @@
       if (!button) return;
       if (button.dataset.familyAction === "close-modal") closeModal();
       if (button.dataset.familyAction === "save-member") saveMember(button);
+      if (button.dataset.familyAction === "accept-invite") answerInvite(button, true);
+      if (button.dataset.familyAction === "reject-invite") answerInvite(button, false);
+      if (button.dataset.familyAction === "cancel-invite") {
+        button.disabled = true;
+        Repo().cancelInvite(button.dataset.inviteId).then(mount, function (error) { toast(errorMessage(error)); button.disabled = false; });
+      }
     });
   }
 })(window);

@@ -9,16 +9,22 @@
 
 Los roles canónicos son `reader`, `editor` y `admin`. Los alias heredados se normalizan al leerlos. `reader` y `editor` conservan el comportamiento de solo lectura de la interfaz y de las reglas; `admin` puede administrar la familia y sus integrantes.
 
-## Backend
+## Altas sin Cloud Functions (plan gratuito)
 
-`functions/` expone funciones callable de Firebase:
+Cloud Functions exige el plan Blaze, así que no se usa. El navegador escribe en Firestore (`js/family-repo.js`) y las reglas deciden:
 
-- `createFamily`: requiere autenticación y `email_verified == true`. Crea la familia, la membresía `admin` del creador y su índice en un batch.
-- `inviteMember`: requiere un administrador activo. Busca una cuenta Firebase existente por correo, exige que su correo esté verificado y crea la membresía y el índice.
-- `updateMember`: requiere un administrador activo. Actualiza rol o estado en la membresía y en el índice. Impide dejar a la familia sin un administrador activo.
-- `renameFamily`: requiere un administrador activo y actualiza el nombre visible.
+- **Crear familia:** cualquier cuenta con correo verificado; queda como `admin`.
+- **Nuevo integrante:** un admin crea `invitaciones/{familia}__{correo}`. La invitación deja de valer si quien la creó ya no es administrador. La persona entra con Google, ve quién invita y la acepta o rechaza. No se envían correos.
+- **Cambiar rol o desactivar:** solo un admin, y nunca sobre su propia cuenta (así siempre queda un admin). No se borran perfiles; se desactivan.
+- **Renombrar:** solo un admin.
 
-El cliente no puede escribir directamente familias, miembros o índices. Firebase Admin usa las credenciales del backend y las reglas de Firestore siguen siendo la barrera para el acceso del navegador.
+**Antes de publicar:** los administradores deben tener `role: "admin"` exacto en `families/{fid}/members/{uid}`.
+
+**Familia `nz`:** desactivar a alguien no le quita el acceso a las colecciones antiguas de Finanzas_NZ; hay que borrar también `usuarios/{correo}`.
+
+**Cuota y costos:** Spark incluye 50 000 lecturas y 20 000 escrituras de Firestore al día. Cualquier cuenta de Google puede crear una familia, así que conviene vigilar el uso.
+
+**Alojamiento:** Vercel Hobby es solo para uso personal o no comercial, y GitHub Pages no admite software como servicio. Para cobrar a familias habría que cambiar de plan o de alojamiento.
 
 ## Acceso multi-familia
 
@@ -26,20 +32,17 @@ Al iniciar sesión, el cliente lee el índice `userFamilies/{uid}/families` y pe
 
 El selector de la familia activa se guarda por usuario en `localStorage`. Al cambiar de familia se invalidan las cargas y escuchas anteriores; proyectos, contabilidad y reuniones continúan usando `user.familyId`.
 
-Un usuario autenticado con correo verificado pero sin familias ve la maqueta y el botón **Nueva familia**. Después de crearla, el backend le asigna el rol `admin` y el cliente carga la nueva membresía.
+Un usuario autenticado con correo verificado pero sin familias ve la maqueta y el botón **Nueva familia**. Después de crearla, recibe el rol `admin` y el cliente carga la nueva membresía.
 
 ## Reglas y despliegue
 
-`firebase.json` apunta las Functions a `functions/` y publica `firestore.compatible.rules` para conservar el comportamiento compatible actual. `firestore.rules` contiene el modelo siguiente y también incluye las nuevas rutas, pero no debe mezclarse con una publicación compatible sin revisar los cambios de permisos históricos.
+Publicar `firestore.compatible.rules` (Consola de Firebase → Firestore → Reglas, o `firebase deploy --only firestore:rules`) y luego el sitio. No hay nada más que desplegar.
 
-Para desplegar en un proyecto Firebase autorizado:
-
-```bash
-cd functions
-npm install
-cd ..
-firebase deploy --only functions,firestore
-```
+**Las reglas no se han probado contra Firestore real ni su emulador.** Comprobar tras publicar:
+1. Crear una familia con una segunda cuenta Google; debe quedar como administradora y no ver datos de `nz`.
+2. Invitar una tercera cuenta como lector; aceptar; confirmar que no puede editar.
+3. Desactivarla y confirmar que pierde el acceso.
+4. Con la familia original, renombrar y confirmar que se sigue viendo al crear otra.
 
 No se ejecutó ningún despliegue desde este trabajo. Para inicializar una familia heredada, primero hacer un simulacro y luego aplicar manualmente:
 
@@ -54,7 +57,6 @@ La cuenta de servicio nunca debe subirse al repositorio.
 
 ```bash
 node --test test/*.test.mjs
-npm test --prefix functions
 node test/access-browser.mjs
 node test/family-admin-browser.mjs
 ```
