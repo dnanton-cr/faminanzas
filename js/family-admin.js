@@ -2,6 +2,7 @@
   const Access = root.FaminanzasAccess;
   let generation = 0;
   let mountedKey = null;
+  let memberList = [];
 
   function esc(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, character => ({
@@ -94,22 +95,22 @@
   function render(host, user, familySnapshot, membersSnapshot, pending) {
     const family = familySnapshot.exists ? familySnapshot.data() || {} : {};
     const members = membersSnapshot.docs.map(doc => Object.assign({}, doc.data() || {}, { uid: doc.id }));
+    memberList = members;
     const rows = members.map(member => {
       const name = member.displayName || member.name || member.email || member.uid;
       const role = Access.normalizeRole(member.role) || "reader";
       const self = member.uid === user.uid;
-      const lock = self ? " disabled" : "";
       return `<tr>
-        <td>${esc(name)}${self ? ' <span class="chip brand">Tú</span>' : ""}<div class="note">${esc(member.email || member.uid)}</div></td>
-        <td><select data-family-role aria-label="Rol de ${esc(name)}"${lock}>${roleOptions(role)}</select></td>
-        <td><input type="checkbox" data-family-active aria-label="Cuenta activa de ${esc(name)}"${member.active === true ? " checked" : ""}${lock}></td>
-        <td>${self ? "" : `<button class="btn sm" type="button" data-family-action="save-member" data-member-id="${esc(member.uid)}">Guardar</button>`}</td>
+        <td>${esc(name)}${self ? ' <span class="chip brand">Tú</span>' : ""}<div class="note">${esc(member.email || "Sin correo guardado · " + member.uid)}</div></td>
+        <td>${esc(ROLE_NAMES[role] || role)}</td>
+        <td>${member.active === true ? "Sí" : "No"}</td>
+        <td>${self ? "" : `<button class="btn sm" type="button" data-family-action="edit-member" data-member-id="${esc(member.uid)}">Editar</button>`}</td>
       </tr>`;
     }).join("") || '<tr><td colspan="4" class="note">Todavía no hay integrantes.</td></tr>';
     const waiting = pending.length ? '<div class="list">' + pending.map(inv => `<div class="row"><div>${esc(inv.email)}<small>${esc(ROLE_NAMES[inv.role] || inv.role)} · pendiente de aceptar</small></div><button class="btn sm" type="button" data-family-action="cancel-invite" data-invite-id="${esc(inv.id)}">Cancelar</button></div>`).join("") + "</div>" : '<p class="note">No hay invitaciones pendientes.</p>';
     host.innerHTML = `
       <section class="card">
-        <h2>Datos de la familia</h2>
+        <h2>Nombre de la familia</h2>
         <form id="family-name-form" class="stack" style="margin-top:8px">
           <label class="fld">Nombre
             <input name="name" required maxlength="120" value="${esc(family.name || user.familyName || user.familyId)}">
@@ -118,16 +119,19 @@
         </form>
       </section>
       <section class="card">
-        <h2>Nuevo integrante</h2>
-        <p class="note">Escribe su correo de Google. Cuando entre a Faminanzas con ese correo verá la invitación y podrá aceptarla. La app no envía correos: avísale tú.</p>
+        <h2 id="family-member-title">Nuevo integrante</h2>
+        <p class="note" id="family-member-help">Escribe su correo de Google. Cuando entre a Faminanzas con ese correo verá la invitación y podrá aceptarla. La app no envía correos: avísale tú.</p>
         <form id="family-invite-form" class="stack" style="margin-top:8px">
+          <input type="hidden" name="memberId">
           <label class="fld">Correo
             <input name="email" type="email" required maxlength="254" autocomplete="off">
           </label>
           <label class="fld">Permiso
             <select name="role">${roleOptions("reader")}</select>
           </label>
+          <label class="stack" data-edit-only hidden><input type="checkbox" name="active"> Cuenta activa</label>
           <button class="btn primary" type="submit">Invitar</button>
+          <button class="btn" type="button" data-family-action="cancel-edit" data-edit-only hidden>Cancelar</button>
         </form>
         <h3 style="margin:14px 0 4px;font-size:14px">Invitaciones pendientes</h3>
         ${waiting}
@@ -266,44 +270,69 @@
     }
   }
 
-  async function inviteMember(form) {
+  const NEW_HELP = "Escribe su correo de Google. Cuando entre a Faminanzas con ese correo verá la invitación y podrá aceptarla. La app no envía correos: avísale tú.";
+
+  // El mismo formulario sirve para invitar (member = null) o editar un integrante.
+  function setMemberForm(member) {
+    const form = root.document.getElementById("family-invite-form");
+    if (!form) return;
+    form.reset();
+    const email = form.elements.email;
+    form.elements.memberId.value = member ? member.uid : "";
+    email.value = member ? member.email || "" : "";
+    email.readOnly = !!member;
+    email.required = !member;
+    if (member) {
+      form.elements.role.value = Access.normalizeRole(member.role) || "reader";
+      form.elements.active.checked = member.active === true;
+    }
+    form.querySelectorAll("[data-edit-only]").forEach(element => { element.hidden = !member; });
+    form.querySelector('button[type="submit"]').textContent = member ? "Guardar cambios" : "Invitar";
+    root.document.getElementById("family-member-title").textContent = member ? "Editar integrante" : "Nuevo integrante";
+    root.document.getElementById("family-member-help").textContent = !member ? NEW_HELP
+      : member.email ? "Cambia el permiso o el estado de la cuenta. El correo no se puede modificar."
+      : "Este integrante no tiene correo guardado. Se completará solo la próxima vez que entre a Faminanzas.";
+  }
+
+  const memberByEmail = value => {
+    const wanted = String(value || "").trim().toLowerCase();
+    return wanted ? memberList.find(member => String(member.email || "").toLowerCase() === wanted) : null;
+  };
+
+  // Si el correo escrito ya es de un integrante, se pasa a editarlo.
+  function editExisting(member) {
+    if (member.uid === currentUser().uid) {
+      setMemberForm(null);
+      toast("Ese es tu correo. No puedes cambiar tu propio permiso.");
+      return;
+    }
+    setMemberForm(member);
+    toast("Esa persona ya es integrante. Revisa su permiso y guarda los cambios.");
+  }
+
+  async function submitMember(form) {
     const user = currentUser();
     if (!user || Access.isDemo(user)) return;
+    const memberId = form.elements.memberId.value;
+    if (!memberId) {
+      const existing = memberByEmail(form.elements.email.value);
+      if (existing) return editExisting(existing);
+    }
     const button = form.querySelector('button[type="submit"]');
     if (button) button.disabled = true;
     try {
-      const wanted = String(form.elements.email.value).trim().toLowerCase();
-      const existing = await root.firebase.firestore().collection("families").doc(user.familyId).collection("members").get();
-      if (existing.docs.some(doc => String(doc.data().email || "").toLowerCase() === wanted)) {
-        throw new Error("Esa persona ya es integrante. Cambia su rol o actívala en la tabla.");
+      if (memberId) {
+        await Repo().updateMember(user, user.familyId, memberId, { role: form.elements.role.value, active: form.elements.active.checked });
+        toast("Permisos del integrante actualizados.");
+      } else {
+        const email = await Repo().invite(user, user.familyId, user.familyName, form.elements.email.value, form.elements.role.value);
+        toast(`Invitación creada para ${email}.`);
       }
-      const email = await Repo().invite(user, user.familyId, user.familyName, wanted, form.elements.role.value);
-      form.reset();
-      toast(`Invitación creada para ${email}.`);
       await mount();
     } catch (error) {
       toast(errorMessage(error));
     } finally {
       if (button && button.isConnected) button.disabled = false;
-    }
-  }
-
-  async function saveMember(button) {
-    const user = currentUser();
-    const row = button.closest("tr");
-    if (!user || Access.isDemo(user) || !row) return;
-    const memberId = button.dataset.memberId;
-    const role = row.querySelector("[data-family-role]").value;
-    const active = row.querySelector("[data-family-active]").checked;
-    button.disabled = true;
-    try {
-      await Repo().updateMember(user, user.familyId, memberId, { role, active });
-      toast("Permisos del integrante actualizados.");
-      await mount();
-    } catch (error) {
-      toast(errorMessage(error));
-    } finally {
-      if (button.isConnected) button.disabled = false;
     }
   }
 
@@ -322,15 +351,27 @@
         await renameFamily(form);
       } else if (form.id === "family-invite-form") {
         event.preventDefault();
-        await inviteMember(form);
+        await submitMember(form);
       }
+    });
+
+    root.document.addEventListener("change", function (event) {
+      const input = event.target;
+      if (!input || input.name !== "email" || input.readOnly || !input.form || input.form.id !== "family-invite-form") return;
+      const existing = memberByEmail(input.value);
+      if (existing) editExisting(existing);
     });
 
     root.document.addEventListener("click", function (event) {
       const button = event.target.closest && event.target.closest("[data-family-action]");
       if (!button) return;
       if (button.dataset.familyAction === "close-modal") closeModal();
-      if (button.dataset.familyAction === "save-member") saveMember(button);
+      if (button.dataset.familyAction === "edit-member") {
+        setMemberForm(memberList.find(member => member.uid === button.dataset.memberId) || null);
+        const form = root.document.getElementById("family-invite-form");
+        if (form) form.scrollIntoView({ block: "center" });
+      }
+      if (button.dataset.familyAction === "cancel-edit") setMemberForm(null);
       if (button.dataset.familyAction === "accept-invite") answerInvite(button, true);
       if (button.dataset.familyAction === "reject-invite") answerInvite(button, false);
       if (button.dataset.familyAction === "cancel-invite") {

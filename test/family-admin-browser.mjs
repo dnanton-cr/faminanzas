@@ -117,16 +117,27 @@ try {
     await page.selectOption('#family-invite-form [name="role"]', 'editor');
     await page.click('#family-invite-form button[type="submit"]');
     await page.waitForFunction(() => window.__DB['invitaciones/f1__nuevo@example.com']?.role === 'editor');
-    const row = page.locator('tr', { has: page.locator('[data-member-id="u2"]') });
-    await row.locator('[data-family-role]').selectOption('editor');
-    await row.locator('[data-family-action="save-member"]').click();
+    const edit = page.locator('[data-family-action="edit-member"][data-member-id="u2"]');
+    const email = page.locator('#family-invite-form [name="email"]');
+    await edit.click();
+    assert.equal(await email.inputValue(), 'u2@example.com');
+    assert.equal(await email.getAttribute('readonly'), '');
+    await page.selectOption('#family-invite-form [name="role"]', 'editor');
+    await page.click('#family-invite-form button[type="submit"]');
     await page.waitForFunction(() => window.__DB['families/f1/members/u2'].role === 'editor');
     await page.waitForFunction(() => window.__DB['userFamilies/u2/families/f1']?.role === 'editor');
     assert.equal(await page.locator('[data-member-id="u1"]').count(), 0, 'no puede cambiarse a sí mismo');
-    await row.locator('[data-family-role]').selectOption('admin');
-    await row.locator('[data-family-active]').uncheck();
-    await row.locator('[data-family-action="save-member"]').click();
+    // escribir el correo de un integrante pasa a editarlo, sin crear invitación
+    await page.waitForFunction(() => document.querySelector('#family-invite-form [name="memberId"]')?.value === '');
+    await email.fill('U2@Example.com');
+    await email.press('Tab');
+    await page.waitForFunction(() => document.querySelector('#family-invite-form [name="memberId"]').value === 'u2');
+    assert.equal(await page.locator('#family-invite-form [name="role"]').inputValue(), 'editor');
+    await page.selectOption('#family-invite-form [name="role"]', 'admin');
+    await page.uncheck('#family-invite-form [name="active"]');
+    await page.click('#family-invite-form button[type="submit"]');
     await page.waitForFunction(() => window.__DB['families/f1/members/u2'].role === 'admin' && window.__DB['userFamilies/u2/families/f1'].active === false);
+    assert.equal(await page.evaluate(() => window.__DB['invitaciones/f1__u2@example.com']), undefined);
     await page.click('[data-family-action="cancel-invite"]');
     await page.waitForFunction(() => !window.__DB['invitaciones/f1__nuevo@example.com']);
     assert.equal(errors.length, 0, errors.join('; '));
@@ -166,6 +177,21 @@ try {
     assert.equal(await page.locator('#family-selector option').count(), 2, 'conserva la familia original');
     assert.equal(errors.length, 0, errors.join('; '));
     console.log('✓ aceptar invitación sin perder la familia original');
+    await context.close();
+  }
+
+  {
+    const { page, context, errors } = await open(browser, `(function(){
+      window.__USER={uid:'u1',email:'Papa@Example.com',emailVerified:true};
+      window.__DB={'families/nz/members/u1':{role:'admin',active:true}};
+    })();`);
+    await page.waitForFunction(() => window.__DB['families/nz/members/u1'].email === 'papa@example.com');
+    await page.click('a[href="#familia"]');
+    await page.fill('#family-name-form [name="name"]', 'Nanton Zapata');
+    await page.click('#family-name-form button[type="submit"]');
+    await page.waitForFunction(() => document.querySelector('#family-selector').selectedOptions[0].textContent === 'Nanton Zapata' && document.querySelector('.top .eyebrow').textContent === 'Nanton Zapata');
+    assert.equal(errors.length, 0, errors.join('; '));
+    console.log('✓ la familia original guarda el correo propio y se puede renombrar');
     await context.close();
   }
 } finally {

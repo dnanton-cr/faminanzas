@@ -204,6 +204,12 @@
         return;
       }
       memberSession = { user, member };
+      // Los integrantes creados a mano en Firebase no tienen correo: cada quien completa el suyo.
+      if (!member.email && user.email) {
+        db.collection("families").doc(expectedFamilyId).collection("members").doc(user.uid)
+          .update({ email: user.email.toLowerCase(), updatedAt: firebase.firestore.FieldValue.serverTimestamp() })
+          .catch(error => console.warn("No se pudo guardar el correo:", error.message));
+      }
       watchMembership(user, expectedGeneration, expectedFamilyId);
       if (demoRequested) {
         showDemo(user, `Sesión activa: ${user.email} · Maqueta de ejemplo con datos ficticios.`, { authenticated: true });
