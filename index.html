@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="js/conta/conta.css">
 <link rel="stylesheet" href="js/reuniones/meetings.css">
+<link rel="stylesheet" href="js/ayuda.css">
 <style>
 /* Concepto: panel de control de una pequeña empresa, vestido de hogar. Verde azulado profundo para confianza, amarillo mango como única nota cálida. */
 :root{
@@ -238,6 +239,7 @@ h1{font:700 clamp(26px,4vw,34px)/1.1 var(--display);letter-spacing:-.02em;text-w
       <div><p class="eyebrow">Familia Rojas Mora</p><h1 id="title"></h1></div>
       <div class="tools">
         <div class="seg" role="group" aria-label="Moneda"><button data-a="cur" data-v="CRC" aria-pressed="true">₡ Colones</button><button data-a="cur" data-v="USD" aria-pressed="false">US$ Dólares</button></div>
+        <a class="btn" href="#ayuda">Ayuda</a>
         <button class="btn" data-a="export-summary">Exportar resumen</button>
         <button class="btn primary" data-a="advisor">Hablar con la asesora</button>
       </div>
@@ -256,6 +258,7 @@ h1{font:700 clamp(26px,4vw,34px)/1.1 var(--display);letter-spacing:-.02em;text-w
 <script src="js/billing-core.js"></script>
 <script src="js/billing-repo.js"></script>
 <script src="js/billing-ui.js"></script>
+<script src="js/ayuda.js"></script>
 <script>
 (function(){
 if (!window.faminanzasUser) {
@@ -524,6 +527,7 @@ var ICON={
  tareas:'<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
  facturacion:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/>',
  asesor:'<path d="M12 3a6 6 0 0 0-3.5 10.9V17h7v-3.1A6 6 0 0 0 12 3zM9.5 20h5"/>',
+ayuda:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/>',
 familia:'<circle cx="12" cy="8" r="3"/><path d="M5 21v-3a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v3M3 21h18"/>'
 };
 var VIEWS=[
@@ -539,7 +543,8 @@ var VIEWS=[
  {id:'tareas',nav:'Tareas',title:'Tareas y automatización'},
  {id:'asesor',nav:'Asesor familiar',title:'Asesor familiar'},
  {id:'facturacion',nav:'Facturación IA',title:'Facturación de IA'},
- {id:'familia',nav:'Familia y permisos',title:'Familia y permisos'}
+ {id:'familia',nav:'Familia y permisos',title:'Familia y permisos'},
+ {id:'ayuda',nav:'Ayuda',title:'Cómo usar Faminanzas'}
 ];
 var PROJECT_VIEWS={objetivos:true,inversiones:true,activos:true,clientes:true,proyectos:true,personas:true,tareas:true};
 
@@ -559,7 +564,7 @@ var viewsForRole = function () {
   }
   if (role === 'reader') {
     return VIEWS.filter(function (view) {
-      return view.id === 'tablero' || PROJECT_VIEWS[view.id] ||
+      return view.id === 'tablero' || view.id === 'ayuda' || PROJECT_VIEWS[view.id] ||
         (view.id === 'reuniones' && window.FMReuniones && window.FMReuniones.lectorVe());
     });
   }
@@ -908,7 +913,10 @@ function vFacturacion(){
  if(Access.isDemo(u)||!Access.canAdmin(u))return '<div class="card"><h2>Disponible solo para administradores de la familia</h2></div>';
  return window.FaminanzasBillingUI?window.FaminanzasBillingUI.view():'<div class="card"><h2>No se pudo cargar la facturación</h2></div>';
 }
-var VIEWFN={asesor:vAsesor,facturacion:vFacturacion,tablero:vTablero,objetivos:vObjetivos,contabilidad:vContabilidad,inversiones:vInv,activos:vActivos,clientes:vClientes,proyectos:vProy,personas:vPersonas,reuniones:vReuniones,tareas:vTareas,familia:vFamilia};
+function vAyuda(){
+ return window.FaminanzasAyuda?window.FaminanzasAyuda.view({demo:Access.isDemo(window.faminanzasUser)}):'<div class="card"><h2>No se pudo cargar la ayuda</h2></div>';
+}
+var VIEWFN={asesor:vAsesor,facturacion:vFacturacion,tablero:vTablero,objetivos:vObjetivos,contabilidad:vContabilidad,inversiones:vInv,activos:vActivos,clientes:vClientes,proyectos:vProy,personas:vPersonas,reuniones:vReuniones,tareas:vTareas,familia:vFamilia,ayuda:vAyuda};
 
 /* ---------- Render y eventos ---------- */
 function render(){
