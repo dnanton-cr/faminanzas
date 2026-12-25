@@ -250,6 +250,7 @@ h1{font:700 clamp(26px,4vw,34px)/1.1 var(--display);letter-spacing:-.02em;text-w
 
 <script src="js/access.js"></script>
 <script src="js/project-options.js"></script>
+<script src="js/advisor.js"></script>
 <script>
 (function(){
 if (!window.faminanzasUser) {
@@ -516,7 +517,8 @@ var ICON={
  personas:'<circle cx="9" cy="8" r="3"/><path d="M3 20c0-4 2.5-6 6-6s6 2 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15 20c0-3 1.5-5 4-5s3 2 3 5"/>',
  reuniones:'<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4M16 3v4M4 10h16M8 14h5M8 17h8"/>',
  tareas:'<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
- familia:'<circle cx="12" cy="8" r="3"/><path d="M5 21v-3a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v3M3 21h18"/>'
+ asesor:'<path d="M12 3a6 6 0 0 0-3.5 10.9V17h7v-3.1A6 6 0 0 0 12 3zM9.5 20h5"/>',
+familia:'<circle cx="12" cy="8" r="3"/><path d="M5 21v-3a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v3M3 21h18"/>'
 };
 var VIEWS=[
  {id:'tablero',nav:'Tablero',title:'Resultados de la familia'},
@@ -529,6 +531,7 @@ var VIEWS=[
  {id:'personas',nav:'Personas',title:'Personas de la familia'},
  {id:'reuniones',nav:'Reuniones',title:'Reuniones y minutas'},
  {id:'tareas',nav:'Tareas',title:'Tareas y automatización'},
+ {id:'asesor',nav:'Asesor familiar',title:'Asesor familiar'},
  {id:'familia',nav:'Familia y permisos',title:'Familia y permisos'}
 ];
 var PROJECT_VIEWS={objetivos:true,inversiones:true,activos:true,clientes:true,proyectos:true,personas:true,tareas:true};
@@ -536,13 +539,13 @@ var PROJECT_VIEWS={objetivos:true,inversiones:true,activos:true,clientes:true,pr
 var viewsForRole = function () {
   var user = window.faminanzasUser;
   if (!user || user.isDemo || Access.normalizeRole(user.role) === 'demo') {
-    return VIEWS.filter(function (view) { return view.id !== 'familia'; });
+    return VIEWS.filter(function (view) { return view.id !== 'familia' && view.id !== 'asesor'; });
   }
   var role = Access.normalizeRole(user.role);
   if (role === 'admin') return VIEWS;
   if (role === 'editor') {
     return VIEWS.filter(function (view) {
-      if (view.id === 'familia') return false;
+      if (view.id === 'familia' || view.id === 'asesor') return false;
       if (view.id !== 'reuniones') return true;
       return window.FMReuniones && window.FMReuniones.lectorVe();
     });
@@ -881,7 +884,19 @@ function vFamilia(){
  if(window.FaminanzasFamilyAdmin)return window.FaminanzasFamilyAdmin.view();
  return '<section class="card"><h2>Familia y permisos</h2><p class="note">El módulo de administración no está disponible.</p></section>';
 }
-var VIEWFN={tablero:vTablero,objetivos:vObjetivos,contabilidad:vContabilidad,inversiones:vInv,activos:vActivos,clientes:vClientes,proyectos:vProy,personas:vPersonas,reuniones:vReuniones,tareas:vTareas,familia:vFamilia};
+/* Solo administradores y solo con datos reales (js/advisor.js). */
+function vAsesor(){
+ var u=window.faminanzasUser,P=window.FaminanzasProjects,A=window.FaminanzasAdvisor;
+ if(Access.isDemo(u)||!Access.canAdmin(u))return '<div class="card"><h2>Disponible solo para administradores de la familia</h2></div>';
+ if(!A||!P)return '<div class="card"><h2>No se pudo cargar el asesor</h2></div>';
+ if(P.status()!=='real')return P.statusHTML()||'<div class="card"><h2>Cargando los datos de la familia…</h2></div>';
+ var C=window.FMConta&&FMConta.C;
+ if(C&&C.estado!=='listo')return window.FMConta.view();
+ return A.view({P:P,today:new Date(),rate:currentRate(),D:C?C.D:null,Core:window.ContaCore,PlanCore:window.PlanCore,
+  goals:GOALS,tasks:TASKS,assets:ASSETS,investments:INV,netWorth:nw(),
+  totals:{assets:totalA(),liabilities:totalL(),payments:totalLiabPayments()}},money);
+}
+var VIEWFN={asesor:vAsesor,tablero:vTablero,objetivos:vObjetivos,contabilidad:vContabilidad,inversiones:vInv,activos:vActivos,clientes:vClientes,proyectos:vProy,personas:vPersonas,reuniones:vReuniones,tareas:vTareas,familia:vFamilia};
 
 /* ---------- Render y eventos ---------- */
 function render(){
