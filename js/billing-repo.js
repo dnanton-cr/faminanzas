@@ -53,10 +53,11 @@
       if (!bill || bill.familyId !== fid || !bill.period) throw new Error("La factura no pertenece a esta familia o no tiene período");
       const ref = invoices.doc(bill.period);
       const existing = await ref.get();
-      if (existing.exists) throw new Error("Ya existe un borrador para este período; ábrelo para revisarlo");
+      const current = existing.exists ? withId(existing) : null;
+      if (current && current.status === "reviewed") throw new Error("La factura de este período ya está revisada y no se puede regenerar");
       const data = Object.assign({}, bill, {
         status: "draft",
-        createdBy: uid,
+        createdBy: current ? current.createdBy || uid : uid,
         _ts: timestamp()
       });
       await ref.set(data);

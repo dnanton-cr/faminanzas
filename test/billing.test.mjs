@@ -151,8 +151,19 @@ test('el repositorio aísla familias, guarda borradores y permite revisión', as
   });
   const saved = await repo.saveDraft(bill);
   assert.equal(saved.status, 'draft');
-  await assert.rejects(() => repo.saveDraft(bill), /Ya existe/);
+  await repo.addEntry(baseEntry({ id: 'usage-2', memberUid: 'u2', memberName: 'Luis', memberEmail: 'luis@example.com', sessionId: 'session-2' }), {
+    familyId: 'f1',
+    familyName: 'Familia Uno',
+    member: { uid: 'u2', displayName: 'Luis', email: 'luis@example.com', role: 'reader' }
+  });
+  const updatedBill = Billing.buildMonthlyBill(await repo.listEntries('2026-12'), {
+    familyId: 'f1', familyName: 'Familia Uno', period: '2026-12', members: [{ uid: 'u1', displayName: 'Ana' }, { uid: 'u2', displayName: 'Luis' }]
+  });
+  const regenerated = await repo.saveDraft(updatedBill);
+  assert.equal(regenerated.entries.length, 2);
+  assert.equal(regenerated.totals.entryCount, 2);
   const reviewed = await repo.markReviewed('2026-12');
   assert.equal(reviewed.status, 'reviewed');
   assert.equal(reviewed.reviewedBy, 'admin-1');
+  await assert.rejects(() => repo.saveDraft(updatedBill), /revisada/);
 });

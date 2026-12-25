@@ -105,7 +105,7 @@
       <div class="scroll"><table class="tbl"><thead><tr><th>Integrante</th><th class="n">Sesiones</th><th class="n">Entradas</th><th class="n">Entrada</th><th class="n">Salida</th><th class="n">Costo</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="note">Sin uso registrado.</td></tr>'}</tbody><tfoot><tr><td><b>Total</b></td><td></td><td></td><td></td><td></td><td class="n"><b>${money(bill.totals.totalCostUsd)}</b></td></tr></tfoot></table></div>
       <p class="note">Inferencia: ${money(bill.totals.inferenceCostUsd)} · Workflow: ${money(bill.totals.workflowCostUsd)} · Herramientas: ${money(bill.totals.toolConnectorCostUsd)} · Ajustes: ${money(bill.totals.costAdjustmentUsd)}</p>
       <div class="stack"><button type="button" class="btn" data-billing="download-md">Descargar Markdown</button><button type="button" class="btn" data-billing="download-json">Descargar JSON</button>${reviewed ? "" : '<button type="button" class="btn primary" data-billing="review">Marcar como revisada</button>'}</div>
-      <p class="note">Este borrador es para revisión administrativa. No se envía por correo ni genera un cargo automático.</p></section>`;
+      <p class="note">Este borrador es para revisión administrativa. Puedes actualizarlo agregando uso; al marcarlo como revisado queda como instantánea. No se envía por correo ni genera un cargo automático.</p></section>`;
   }
 
   function view() {
@@ -118,7 +118,7 @@
     syncFamily();
     const period = currentPeriod || root.FaminanzasBilling.monthKey(new Date());
     return `<section class="card" id="billing-root"><h2>Facturación de IA</h2><p class="note">Ledger por familia e integrante. Genera un borrador mensual para revisarlo y descargarlo; no envía facturas ni cobra automáticamente.</p>
-      <div class="stack" style="max-width:420px"><label class="fld">Mes (UTC)<input id="billing-period" type="month" value="${esc(period)}"></label><button type="button" class="btn primary" data-billing="open">Generar o abrir borrador mensual</button></div>
+      <div class="stack" style="max-width:420px"><label class="fld">Mes (UTC)<input id="billing-period" type="month" value="${esc(period)}"></label><button type="button" class="btn primary" data-billing="open">Generar o actualizar borrador mensual</button></div>
       ${entryForm()}<div id="billing-result">${currentBill && currentBill.period === period ? billHtml(currentBill) : ""}</div></section>`;
   }
 
@@ -144,21 +144,23 @@
     try {
       const user = currentUser();
       let bill = await repo.getInvoice(period);
-      if (!bill) {
+      if (!bill || bill.status !== "reviewed") {
         const entries = await repo.listEntries(period);
-        if (!entries.length) {
+        if (!entries.length && !bill) {
           currentBill = null;
           if (result && expected === generation) result.innerHTML = '<p class="note">No hay uso de IA registrado para este mes. Registra una interacción manual o espera a que el adaptador de IA capture el uso.</p>';
           return;
         }
-        bill = root.FaminanzasBilling.buildMonthlyBill(entries, {
-          familyId: user.familyId,
-          familyName: user.familyName || user.familyId,
-          period,
-          members: getMembers(),
-          generatedAt: new Date().toISOString()
-        });
-        bill = await repo.saveDraft(bill);
+        if (entries.length) {
+          bill = root.FaminanzasBilling.buildMonthlyBill(entries, {
+            familyId: user.familyId,
+            familyName: user.familyName || user.familyId,
+            period,
+            members: getMembers(),
+            generatedAt: new Date().toISOString()
+          });
+          bill = await repo.saveDraft(bill);
+        }
       }
       if (expected !== generation || !byId("billing-result")) return;
       currentBill = bill;
@@ -179,7 +181,7 @@
       const member = getMembers().find(item => String(item.uid || item.memberUid || item.id) === String(data.memberUid)) || {};
       const month = root.FaminanzasBilling.monthKey(data.occurredAt);
       const existing = await repo.getInvoice(month);
-      if (existing) throw new Error("Ya existe una factura para ese mes; no agregues uso a una factura ya generada");
+      if (existing && existing.status === "reviewed") throw new Error("La factura de ese mes ya está revisada; no agregues uso a una factura revisada");
       await repo.addEntry(data, {
         familyId: currentUser().familyId,
         familyName: currentUser().familyName || currentUser().familyId,
