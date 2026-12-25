@@ -92,6 +92,16 @@ try {
       await page.evaluate(h => { location.hash = h; }, hash);
       await page.waitForFunction(t => document.querySelector('#view').innerText.includes(t), text, { timeout: 8000 }).catch(() => { throw new Error('sin ejemplos en ' + hash); });
     }
+    await page.evaluate(() => { location.hash = 'asesor'; });
+    await page.waitForSelector('#advisor-text', { timeout: 8000 });
+    const summary = await page.locator('#advisor-text').inputValue();
+    assert(summary.includes('Fondo de emergencia') && summary.includes('AVISO') && !/@|Karla|Andrea/.test(summary), summary);
+    await page.locator('[data-advisor="task"]').first().click();
+    const title = await page.locator('#project-item-form [name="t"]').inputValue();
+    assert(title.length > 5);
+    await page.click('#project-item-form button[type="submit"]');
+    await page.waitForFunction(([id, t]) => Object.entries(window.__DB).some(([k, v]) => k.startsWith('families/' + id + '/tareas/') && v.t === t), [fid, title]);
+    await page.screenshot({ path: process.env.SHOT || '/dev/null', fullPage: true, type: 'png' }).catch(() => {});
     assert.equal(errors.length, 0, errors.join('; '));
     console.log('✓ usuario verificado crea su primera familia como administrador, con los ejemplos');
     await context.close();

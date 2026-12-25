@@ -108,6 +108,38 @@ service cloud.firestore {
     function listaOpcionalValida(data, campo, maxLen) {
       return !(campo in data) || (data[campo] is list && data[campo].size() <= maxLen);
     }
+    function esDocFacturacionValido(data) {
+      return esDocBasicoValido(data)
+          && cadenaOpcionalValida(data, 'familyId', 120)
+          && cadenaOpcionalValida(data, 'familyName', 120)
+          && cadenaOpcionalValida(data, 'memberUid', 120)
+          && cadenaOpcionalValida(data, 'memberName', 160)
+          && cadenaOpcionalValida(data, 'memberEmail', 254)
+          && cadenaOpcionalValida(data, 'sessionId', 120)
+          && cadenaOpcionalValida(data, 'executionId', 120)
+          && cadenaOpcionalValida(data, 'occurredAt', 40)
+          && cadenaOpcionalValida(data, 'month', 7)
+          && cadenaOpcionalValida(data, 'period', 7)
+          && cadenaOpcionalValida(data, 'provider', 80)
+          && cadenaOpcionalValida(data, 'model', 120)
+          && cadenaOpcionalValida(data, 'status', 20)
+          && cadenaOpcionalValida(data, 'createdBy', 120)
+          && cadenaOpcionalValida(data, 'reviewedBy', 120)
+          && numeroOpcionalValido(data, 'inputTokens')
+          && numeroOpcionalValido(data, 'cachedInputTokens')
+          && numeroOpcionalValido(data, 'outputTokens')
+          && numeroOpcionalValido(data, 'workflowExecutions')
+          && numeroOpcionalValido(data, 'workflowExecutionFeeUsd')
+          && numeroOpcionalValido(data, 'toolConnectorFeesUsd')
+          && numeroOpcionalValido(data, 'inputRateUsdPerMillion')
+          && numeroOpcionalValido(data, 'cachedInputRateUsdPerMillion')
+          && numeroOpcionalValido(data, 'outputRateUsdPerMillion')
+          && numeroOpcionalValido(data, 'totalCostUsd')
+          && numeroOpcionalValido(data, 'calculatedCostUsd')
+          && listaOpcionalValida(data, 'members', 200)
+          && listaOpcionalValida(data, 'entries', 2000)
+          && (!('status' in data) || data.status in ['draft', 'reviewed']);
+    }
     function esDocContaValido(data) {
       return esDocBasicoValido(data)
           && (!('borrado' in data) || data.borrado is bool)
@@ -257,6 +289,55 @@ service cloud.firestore {
       allow create, update: if esColeccionProyecto(col) && esAdminFamilia(familyId)
                             && esDocBasicoValido(request.resource.data);
       allow delete: if esColeccionProyecto(col) && esAdminFamilia(familyId);
+    }
+
+    match /families/{familyId}/usageLedger/{entryId} {
+      allow read: if esAdminFamilia(familyId);
+      allow create: if esAdminFamilia(familyId)
+                      && esDocFacturacionValido(request.resource.data)
+                      && request.resource.data.familyId == familyId
+                      && request.resource.data.memberUid is string
+                      && request.resource.data.memberUid.size() > 0
+                      && request.resource.data.sessionId is string
+                      && request.resource.data.sessionId.size() > 0
+                      && request.resource.data.occurredAt is string
+                      && request.resource.data.month is string
+                      && request.resource.data.createdBy == request.auth.uid
+                      && exists(integranteRef(familyId, request.resource.data.memberUid))
+                      && get(integranteRef(familyId, request.resource.data.memberUid)).data.active == true
+                      && tsValidoEnCreate(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    match /families/{familyId}/invoices/{invoiceId} {
+      allow read: if esAdminFamilia(familyId);
+      allow create: if esAdminFamilia(familyId)
+                      && esDocFacturacionValido(request.resource.data)
+                      && request.resource.data.familyId == familyId
+                      && request.resource.data.period == invoiceId
+                      && request.resource.data.status == 'draft'
+                      && request.resource.data.createdBy == request.auth.uid
+                      && tsValidoEnCreate(request.resource.data);
+      allow update: if esAdminFamilia(familyId)
+                      && esDocFacturacionValido(request.resource.data)
+                      && request.resource.data.familyId == familyId
+                      && request.resource.data.period == invoiceId
+                      && tsValidoEnUpdate(request.resource.data)
+                      && (
+                        (
+                          resource.data.status == 'draft'
+                          && request.resource.data.status == 'draft'
+                          && request.resource.data.createdBy is string
+                          && request.resource.data.createdBy == resource.data.createdBy
+                        )
+                        ||
+                        (
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewedAt', '_ts'])
+                          && request.resource.data.status == 'reviewed'
+                          && request.resource.data.reviewedBy == request.auth.uid
+                        )
+                      );
+      allow delete: if false;
     }
 
     // Reuniones (minutas): las leen los editores y administradores activos y, si la familia lo permite
