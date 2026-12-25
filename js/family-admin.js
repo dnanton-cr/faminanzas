@@ -57,7 +57,7 @@
     sheet.innerHTML = `
       <form id="create-family-form">
         <h2>Nueva familia</h2>
-        <p class="note">Quedarás como administrador de la familia.</p>
+        <p class="note">Quedarás como administrador. La familia empieza con los datos de ejemplo de la maqueta, para que los edites o borres.</p>
         <label class="fld">Nombre de la familia
           <input name="name" required maxlength="120" autocomplete="off">
         </label>
@@ -230,9 +230,19 @@
     if (button) button.disabled = true;
     try {
       const result = await Repo().createFamily(authUser(), form.elements.name.value);
+      // La familia ya existe: si fallan los ejemplos se avisa, pero igual se entra a ella.
+      let examples = true;
+      try {
+        await root.FaminanzasExampleSeed.seed(authUser(), result.familyId);
+      } catch (error) {
+        examples = false;
+        console.warn("No se pudieron cargar los ejemplos:", error);
+      }
       closeModal();
       if (root.FaminanzasAuth) await root.FaminanzasAuth.refreshFamilies(result.familyId);
-      toast(`Familia ${result.name} creada. Quedaste como administrador.`);
+      toast(examples
+        ? `Familia ${result.name} creada con datos de ejemplo. Quedaste como administrador.`
+        : `Familia ${result.name} creada, pero no se cargaron todos los ejemplos.`);
     } catch (error) {
       toast(errorMessage(error));
     } finally {

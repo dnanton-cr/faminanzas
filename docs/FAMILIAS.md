@@ -62,3 +62,15 @@ node test/family-admin-browser.mjs
 ```
 
 Las pruebas de navegador requieren Playwright. Las pruebas de Functions no necesitan Firebase emulado porque usan una base de datos y un servicio de autenticación simulados.
+
+## Datos de ejemplo en familias nuevas
+
+Al crear una familia, `js/family-examples.js` copia los datos de la maqueta (personas, proyectos,
+objetivos, inversiones, activos, pasivos, clientes, tareas, reglas, movimientos, ingresos,
+presupuesto del mes y una minuta). Son unos 67 documentos, dentro de la cuota gratuita.
+
+- Se pueden editar o borrar desde cada módulo. No hay un botón para quitarlos todos.
+- Los montos de contabilidad se guardan en USD a ₡510.
+- Las personas de ejemplo no quedan vinculadas a ninguna cuenta real.
+- Las familias que ya existían (incluida `nz`) no reciben ejemplos.
+- Si la carga falla a medias, la familia queda creada y la app lo avisa; no hay reintento automático.

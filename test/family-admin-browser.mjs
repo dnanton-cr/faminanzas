@@ -80,8 +80,20 @@ try {
     assert.equal(fid.length >= 8, true);
     assert.equal(await page.evaluate(id => window.__DB['families/' + id + '/members/u1'].role, fid), 'admin');
     assert.equal(await page.evaluate(id => window.__DB['userFamilies/u1/families/' + id].role, fid), 'admin');
+    const seeded = await page.evaluate(id => {
+      const count = name => Object.keys(window.__DB).filter(p => p.startsWith('families/' + id + '/' + name + '/')).length;
+      return Object.fromEntries(['personas', 'proyectos', 'objetivos', 'inversiones', 'activos', 'pasivos', 'clientes', 'tareas', 'reglas', 'transacciones', 'ingresos', 'presupuesto', 'meetings'].map(n => [n, count(n)]));
+    }, fid);
+    assert.deepEqual(seeded, { personas: 5, proyectos: 4, objetivos: 8, inversiones: 5, activos: 5, pasivos: 3, clientes: 8, tareas: 7, reglas: 5, transacciones: 10, ingresos: 5, presupuesto: 1, meetings: 1 });
+    assert.equal(await page.evaluate(id => window.__DB['families/' + id + '/personas/ejemplo-A'].memberUid, fid), undefined);
+    assert(await page.evaluate(() => window.__STATS.maxBatch <= 10));
+    // los ejemplos se ven en los módulos de la familia real
+    for (const [hash, text] of [['objetivos', 'Fondo de emergencia'], ['inversiones', 'ETF de acciones'], ['activos', 'Casa de habitación'], ['clientes', 'Karla Jiménez'], ['proyectos', 'Paneles solares'], ['tareas', 'Pagar la tarjeta'], ['contabilidad', 'Alimentación']]) {
+      await page.evaluate(h => { location.hash = h; }, hash);
+      await page.waitForFunction(t => document.querySelector('#view').innerText.includes(t), text, { timeout: 8000 }).catch(() => { throw new Error('sin ejemplos en ' + hash); });
+    }
     assert.equal(errors.length, 0, errors.join('; '));
-    console.log('✓ usuario verificado crea su primera familia como administrador');
+    console.log('✓ usuario verificado crea su primera familia como administrador, con los ejemplos');
     await context.close();
   }
 
@@ -111,6 +123,10 @@ try {
     await page.waitForFunction(() => window.__DB['families/f1/members/u2'].role === 'editor');
     await page.waitForFunction(() => window.__DB['userFamilies/u2/families/f1']?.role === 'editor');
     assert.equal(await page.locator('[data-member-id="u1"]').count(), 0, 'no puede cambiarse a sí mismo');
+    await row.locator('[data-family-role]').selectOption('admin');
+    await row.locator('[data-family-active]').uncheck();
+    await row.locator('[data-family-action="save-member"]').click();
+    await page.waitForFunction(() => window.__DB['families/f1/members/u2'].role === 'admin' && window.__DB['userFamilies/u2/families/f1'].active === false);
     await page.click('[data-family-action="cancel-invite"]');
     await page.waitForFunction(() => !window.__DB['invitaciones/f1__nuevo@example.com']);
     assert.equal(errors.length, 0, errors.join('; '));
