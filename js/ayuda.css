@@ -1,0 +1,26 @@
+/* Guía de uso (js/ayuda.js). Usa las variables y las tarjetas de la app. */
+.ayuda{display:flex;flex-direction:column;gap:12px;max-width:760px;min-width:0;line-height:1.6}
+.ayuda p,.ayuda ul,.ayuda ol{margin:0 0 10px}
+.ayuda ul,.ayuda ol{padding-left:22px}
+.ayuda li{margin-bottom:5px}
+.ayuda h2{margin:18px 0 0;scroll-margin-top:72px}
+.ayuda .card h3{margin:0 0 8px}
+.ayuda .card>:last-child,.ayuda .ay-alerta>:last-child{margin-bottom:0}
+.ayuda .sub{color:var(--ink-2)}
+.ayuda a{color:var(--brand)}
+.ay-idx{display:flex;flex-wrap:wrap;gap:8px}
+.ay-idx .chip{cursor:pointer;font:inherit;font-size:.85rem}
+.ay-alerta{border:1px solid var(--accent);border-radius:12px;background:var(--surface);padding:12px 14px}
+.ay-k{display:inline-block;background:var(--brand-soft);color:var(--brand);border-radius:6px;padding:0 7px;font-weight:600}
+.ay-ej{font-size:.8rem;font-weight:600;color:var(--ink-2)}
+.ayuda pre{background:var(--surface-2);border-radius:8px;padding:12px;overflow-x:auto;font-size:13px;margin:0 0 10px}
+.ayuda dl{display:grid;grid-template-columns:minmax(90px,auto) 1fr;gap:4px 14px;margin:0 0 10px}
+.ayuda dt{color:var(--ink-2)}
+.ayuda dd{margin:0;font-weight:500}
+.ayuda .tbl th{white-space:normal}
+.ayuda .tbl{min-width:0}
+.ayuda .tbl th,.ayuda .tbl td{white-space:normal;padding:8px 6px;vertical-align:top;text-align:left}
+.ayuda .card{min-width:0}
+.ayuda h2 .sub{font-size:.75em}
+.ayuda .tbl{font-size:13px}
+.ayuda .tbl th{font-size:11px;letter-spacing:0;text-transform:none}
