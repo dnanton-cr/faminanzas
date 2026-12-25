@@ -330,19 +330,21 @@ service cloud.firestore {
                       && esDocFacturacionValido(request.resource.data)
                       && request.resource.data.familyId == familyId
                       && request.resource.data.period == invoiceId
-                      && resource.data.status == 'draft'
-                      && request.resource.data.status == 'draft'
-                      && request.resource.data.createdBy is string
-                      && request.resource.data.createdBy == resource.data.createdBy
-                      && tsValidoEnUpdate(request.resource.data);
-      allow update: if esAdminProyecto(familyId)
-                      && esDocFacturacionValido(request.resource.data)
-                      && request.resource.data.familyId == familyId
-                      && request.resource.data.period == invoiceId
-                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewedAt', '_ts'])
-                      && request.resource.data.status == 'reviewed'
-                      && request.resource.data.reviewedBy == request.auth.uid
-                      && tsValidoEnUpdate(request.resource.data);
+                      && tsValidoEnUpdate(request.resource.data)
+                      && (
+                        (
+                          resource.data.status == 'draft'
+                          && request.resource.data.status == 'draft'
+                          && request.resource.data.createdBy is string
+                          && request.resource.data.createdBy == resource.data.createdBy
+                        )
+                        ||
+                        (
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewedAt', '_ts'])
+                          && request.resource.data.status == 'reviewed'
+                          && request.resource.data.reviewedBy == request.auth.uid
+                        )
+                      );
       allow delete: if false;
     }
 
