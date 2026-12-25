@@ -361,6 +361,9 @@ var RULES=[
  {n:'Aporte automático a objetivos',d:'Reparte el ahorro del mes entre los objetivos según su prioridad.',last:'Desactivada',on:false}
 ];
 
+/* Copia sin cambios de la maqueta: es lo que recibe una familia nueva (js/family-examples.js). */
+window.FaminanzasExamples=JSON.parse(JSON.stringify({PEOPLE:PEOPLE,TX:TX,BUD:BUD,INV:INV,ASSETS:ASSETS,LIAB:LIAB,GOALS:GOALS,PROJ:PROJ,CRM:CRM,TASKS:TASKS,RULES:RULES}));
+
 /* ---------- Cálculos ---------- */
 var inc=function(){return sum(TX.filter(function(t){return t.type==='in'}),function(t){return t.amt})};
 var exp=function(){return sum(TX.filter(function(t){return t.type==='out'}),function(t){return t.amt})};
@@ -1031,7 +1034,6 @@ render();
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-functions-compat.js"></script>
   <!-- Contabilidad (js/conta): cada archivo depende solo de los anteriores. Va antes del acceso para oír "faminanzas-role-ready". -->
   <script src="js/conta/parser-bac.js"></script>
   <script src="js/conta/plan-core.js"></script>
@@ -1048,6 +1050,8 @@ render();
   <script src="js/conta/ui-ajustes.js"></script>
   <!-- Reuniones (js/reuniones): módulo ES copiado de Gestión + adaptador a families/{fid}/meetings. -->
   <script type="module" src="js/reuniones/faminanzas.js"></script>
+  <script src="js/family-repo.js"></script>
+  <script src="js/family-examples.js"></script>
   <script src="js/family-admin.js"></script>
   <script src="js/firebase-auth.js"></script>
   

@@ -143,20 +143,99 @@ service cloud.firestore {
           || (('_ts' in resource.data) && data._ts == resource.data._ts);
     }
 
+    // ---------- ALTAS Y CUENTAS (sin Cloud Functions: plan gratuito) ----------
+    function familiaRef(fid) {
+      return /databases/$(database)/documents/families/$(fid);
+    }
+    function integranteRef(fid, uid) {
+      return /databases/$(database)/documents/families/$(fid)/members/$(uid);
+    }
+    function invitacionRef(fid) {
+      return /databases/$(database)/documents/invitaciones/$(fid + '__' + correo());
+    }
+    function nombreValido(d) {
+      return d.name is string && d.name.size() > 0 && d.name.size() <= 120;
+    }
+    // Familia recién creada: id aleatorio de 20 caracteres (nunca "nz" ni una existente).
+    function esFundador(fid) {
+      return fid.matches('^[A-Za-z0-9]{20}$')
+          && !exists(familiaRef(fid))
+          && getAfter(familiaRef(fid)).data.createdBy == request.auth.uid;
+    }
+    // Invitación vigente para este correo, que se consume en la misma escritura.
+    // Solo vale mientras quien invitó siga siendo administrador activo.
+    function aceptaInvitacion(fid, d) {
+      let inv = get(invitacionRef(fid)).data;
+      let autor = get(integranteRef(fid, inv.invitedBy)).data;
+      return exists(invitacionRef(fid))
+          && !existsAfter(invitacionRef(fid))
+          && d.role == inv.role
+          && d.invitedBy == inv.invitedBy
+          && autor.active == true
+          && autor.role in ['admin'];
+    }
+
     match /families/{familyId} {
       allow read: if esMiembroActivo(familyId);
-      allow create, update, delete: if false;
+      allow create: if autenticado()
+                    && nombreValido(request.resource.data)
+                    && ((esAdminFamilia(familyId)
+                          && request.resource.data.keys().hasOnly(['name', 'updatedAt']))
+                        || (familyId.matches('^[A-Za-z0-9]{20}$')
+                          && request.resource.data.keys().hasOnly(['name', 'createdBy', 'createdAt', 'updatedAt'])
+                          && request.resource.data.createdBy == request.auth.uid
+                          && getAfter(integranteRef(familyId, request.auth.uid)).data.role == 'admin'));
+      allow update: if esAdminFamilia(familyId)
+                    && nombreValido(request.resource.data)
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt']);
+      allow delete: if false;
     }
 
-    match /userFamilies/{uid}/families/{familyId} {
-      allow read: if autenticado() && request.auth.uid == uid;
-      allow create, update, delete: if false;
-    }
-
-    // Cada quien lee su propio perfil; el admin de la familia puede leer el directorio para vincular personas. Nadie escribe membresías desde el cliente.
+    // Cada quien lee su propio perfil; el admin lee el directorio de su familia.
+    // Un perfil nace al crear una familia o al aceptar una invitación; luego solo lo cambia OTRO admin.
     match /families/{familyId}/members/{userId} {
       allow read: if autenticado() && (request.auth.uid == userId || esAdminProyecto(familyId));
-      allow write: if false;
+      allow create: if autenticado()
+                    && request.auth.uid == userId
+                    && request.resource.data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'active', 'invitedBy', 'createdAt', 'updatedAt'])
+                    && request.resource.data.uid == userId
+                    && request.resource.data.email == correo()
+                    && request.resource.data.active == true
+                    && request.resource.data.role in ['reader', 'editor', 'admin']
+                    && ((request.resource.data.role == 'admin' && esFundador(familyId))
+                        || aceptaInvitacion(familyId, request.resource.data));
+      allow update: if esAdminFamilia(familyId)
+                    && request.auth.uid != userId
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'active', 'updatedAt'])
+                    && request.resource.data.role in ['reader', 'editor', 'admin']
+                    && request.resource.data.active is bool;
+      allow delete: if false;
+    }
+
+    // Índice de familias de cada usuario: siempre debe coincidir con su perfil de integrante.
+    match /userFamilies/{uid}/families/{familyId} {
+      allow read: if autenticado() && request.auth.uid == uid;
+      allow create, update: if autenticado()
+                    && (request.auth.uid == uid || esAdminFamilia(familyId))
+                    && request.resource.data.keys().hasOnly(['familyId', 'role', 'active', 'createdAt', 'updatedAt'])
+                    && request.resource.data.familyId == familyId
+                    && request.resource.data.role == getAfter(integranteRef(familyId, uid)).data.role
+                    && request.resource.data.active == getAfter(integranteRef(familyId, uid)).data.active;
+      allow delete: if false;
+    }
+
+    // Invitaciones por correo (id = familia__correo).
+    match /invitaciones/{inviteId} {
+      allow read: if autenticado()
+                  && (resource.data.email == correo() || esAdminFamilia(resource.data.familyId));
+      allow create, update: if esAdminFamilia(request.resource.data.familyId)
+                    && inviteId == request.resource.data.familyId + '__' + request.resource.data.email
+                    && request.resource.data.keys().hasOnly(['familyId', 'familyName', 'email', 'role', 'invitedBy', 'invitedByEmail', 'createdAt'])
+                    && request.resource.data.role in ['reader', 'editor', 'admin']
+                    && request.resource.data.invitedBy == request.auth.uid
+                    && request.resource.data.invitedByEmail == correo();
+      allow delete: if autenticado()
+                    && (resource.data.email == correo() || esAdminFamilia(resource.data.familyId));
     }
 
     // Contabilidad: lee todo miembro activo; escribe solo el admin activo de esa familia.
@@ -176,9 +255,9 @@ service cloud.firestore {
       // Estas condiciones no alteran las rutas existentes. Las colecciones
       // anteriores quedaban cerradas por el catch-all; aquí se habilitan.
       allow read: if esColeccionProyecto(col) && esMiembroProyectoActivo(familyId);
-      allow create, update: if esColeccionProyecto(col) && esAdminProyecto(familyId)
+      allow create, update: if esColeccionProyecto(col) && esAdminFamilia(familyId)
                             && esDocBasicoValido(request.resource.data);
-      allow delete: if esColeccionProyecto(col) && esAdminProyecto(familyId);
+      allow delete: if esColeccionProyecto(col) && esAdminFamilia(familyId);
     }
 
     // Reuniones (minutas): las lee el admin activo y, si la familia lo permite

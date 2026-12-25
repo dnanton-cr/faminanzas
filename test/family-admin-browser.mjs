@@ -69,26 +69,31 @@ try {
     const { page, context, errors } = await open(browser, `(function(){
       window.__USER={uid:'u1',email:'u1@example.com',emailVerified:true};
       window.__DB={};
-      window.__FUNCTION_HANDLERS={
-        createFamily: async data => {
-          const id='f-new';
-          window.__DB['families/'+id]={name:data.name};
-          window.__DB['families/'+id+'/members/u1']={role:'admin',active:true,email:'u1@example.com'};
-          window.__DB['userFamilies/u1/families/'+id]={familyId:id,role:'admin',active:true};
-          return {data:{familyId:id,name:data.name}};
-        }
-      };
     })();`);
     await page.waitForFunction(() => window.faminanzasUser?.needsFamily === true);
     assert(await page.locator('#new-family').isVisible());
     await page.click('#new-family');
     await page.fill('#create-family-form [name="name"]', 'Familia Creada');
     await page.click('#create-family-form button[type="submit"]');
-    await page.waitForFunction(() => window.faminanzasUser?.familyId === 'f-new' && window.faminanzasUser?.role === 'admin');
-    assert.equal(await page.evaluate(() => window.__DB['families/f-new/members/u1'].role), 'admin');
-    assert.equal(await page.evaluate(() => window.__STATS.calls[0].name), 'createFamily');
+    await page.waitForFunction(() => window.faminanzasUser?.familyName === 'Familia Creada' && window.faminanzasUser?.role === 'admin');
+    const fid = await page.evaluate(() => window.faminanzasUser.familyId);
+    assert.equal(fid.length >= 8, true);
+    assert.equal(await page.evaluate(id => window.__DB['families/' + id + '/members/u1'].role, fid), 'admin');
+    assert.equal(await page.evaluate(id => window.__DB['userFamilies/u1/families/' + id].role, fid), 'admin');
+    const seeded = await page.evaluate(id => {
+      const count = name => Object.keys(window.__DB).filter(p => p.startsWith('families/' + id + '/' + name + '/')).length;
+      return Object.fromEntries(['personas', 'proyectos', 'objetivos', 'inversiones', 'activos', 'pasivos', 'clientes', 'tareas', 'reglas', 'transacciones', 'ingresos', 'presupuesto', 'meetings'].map(n => [n, count(n)]));
+    }, fid);
+    assert.deepEqual(seeded, { personas: 5, proyectos: 4, objetivos: 8, inversiones: 5, activos: 5, pasivos: 3, clientes: 8, tareas: 7, reglas: 5, transacciones: 10, ingresos: 5, presupuesto: 1, meetings: 1 });
+    assert.equal(await page.evaluate(id => window.__DB['families/' + id + '/personas/ejemplo-A'].memberUid, fid), undefined);
+    assert(await page.evaluate(() => window.__STATS.maxBatch <= 10));
+    // los ejemplos se ven en los módulos de la familia real
+    for (const [hash, text] of [['objetivos', 'Fondo de emergencia'], ['inversiones', 'ETF de acciones'], ['activos', 'Casa de habitación'], ['clientes', 'Karla Jiménez'], ['proyectos', 'Paneles solares'], ['tareas', 'Pagar la tarjeta'], ['contabilidad', 'Alimentación']]) {
+      await page.evaluate(h => { location.hash = h; }, hash);
+      await page.waitForFunction(t => document.querySelector('#view').innerText.includes(t), text, { timeout: 8000 }).catch(() => { throw new Error('sin ejemplos en ' + hash); });
+    }
     assert.equal(errors.length, 0, errors.join('; '));
-    console.log('✓ usuario verificado crea su primera familia como administrador');
+    console.log('✓ usuario verificado crea su primera familia como administrador, con los ejemplos');
     await context.close();
   }
 
@@ -101,24 +106,6 @@ try {
         'families/f1/members/u2':{role:'reader',active:true,email:'u2@example.com'},
         'userFamilies/u1/families/f1':{familyId:'f1',role:'admin',active:true}
       };
-      window.__FUNCTION_HANDLERS={
-        renameFamily: async data => {
-          window.__DB['families/'+data.familyId].name=data.name;
-          return {data:{familyId:data.familyId,name:data.name}};
-        },
-        inviteMember: async data => {
-          window.__DB['families/'+data.familyId+'/members/u3']={role:data.role,active:true,email:data.email};
-          window.__DB['userFamilies/u3/families/'+data.familyId]={familyId:data.familyId,role:data.role,active:true};
-          return {data:{familyId:data.familyId,memberId:'u3',email:data.email,role:data.role}};
-        },
-        updateMember: async data => {
-          const key='families/'+data.familyId+'/members/'+data.memberId;
-          window.__DB[key].role=data.role;
-          window.__DB[key].active=data.active;
-          window.__DB['userFamilies/'+data.memberId+'/families/'+data.familyId]={familyId:data.familyId,role:data.role,active:data.active};
-          return {data:{familyId:data.familyId,memberId:data.memberId,role:data.role,active:data.active}};
-        }
-      };
     })();`);
     await page.waitForFunction(() => window.faminanzasUser?.familyId === 'f1' && window.faminanzasUser?.role === 'admin');
     await page.click('a[href="#familia"]');
@@ -129,12 +116,19 @@ try {
     await page.fill('#family-invite-form [name="email"]', 'nuevo@example.com');
     await page.selectOption('#family-invite-form [name="role"]', 'editor');
     await page.click('#family-invite-form button[type="submit"]');
-    await page.waitForFunction(() => window.__DB['families/f1/members/u3']?.role === 'editor');
+    await page.waitForFunction(() => window.__DB['invitaciones/f1__nuevo@example.com']?.role === 'editor');
     const row = page.locator('tr', { has: page.locator('[data-member-id="u2"]') });
     await row.locator('[data-family-role]').selectOption('editor');
     await row.locator('[data-family-action="save-member"]').click();
     await page.waitForFunction(() => window.__DB['families/f1/members/u2'].role === 'editor');
-    assert.deepEqual(await page.evaluate(() => window.__STATS.calls.map(call => call.name)), ['renameFamily', 'inviteMember', 'updateMember']);
+    await page.waitForFunction(() => window.__DB['userFamilies/u2/families/f1']?.role === 'editor');
+    assert.equal(await page.locator('[data-member-id="u1"]').count(), 0, 'no puede cambiarse a sí mismo');
+    await row.locator('[data-family-role]').selectOption('admin');
+    await row.locator('[data-family-active]').uncheck();
+    await row.locator('[data-family-action="save-member"]').click();
+    await page.waitForFunction(() => window.__DB['families/f1/members/u2'].role === 'admin' && window.__DB['userFamilies/u2/families/f1'].active === false);
+    await page.click('[data-family-action="cancel-invite"]');
+    await page.waitForFunction(() => !window.__DB['invitaciones/f1__nuevo@example.com']);
     assert.equal(errors.length, 0, errors.join('; '));
     console.log('✓ administración de nombre, invitación y permisos');
     await context.close();
@@ -153,6 +147,25 @@ try {
     assert.equal(await page.locator('a[href="#familia"]').count(), 0);
     assert.equal(errors.length, 0, errors.join('; '));
     console.log('✓ editor no ve la administración de permisos');
+    await context.close();
+  }
+
+  {
+    // integrante de la familia original acepta una invitación a otra
+    const { page, context, errors } = await open(browser, `(function(){
+      window.__USER={uid:'u5',email:'Hija@Example.com',emailVerified:true};
+      window.__DB={
+        'families/nz/members/u5':{role:'reader',active:true},
+        'families/f9':{name:'Familia Nueve'},
+        'invitaciones/f9__hija@example.com':{familyId:'f9',familyName:'Familia Nueve',email:'hija@example.com',role:'editor',invitedBy:'x',invitedByEmail:'mama@example.com'}
+      };
+    })();`);
+    await page.click('[data-family-action="accept-invite"]');
+    await page.waitForFunction(() => window.faminanzasUser?.familyId === 'f9' && window.faminanzasUser?.role === 'editor');
+    assert.equal(await page.evaluate(() => window.__DB['invitaciones/f9__hija@example.com']), undefined);
+    assert.equal(await page.locator('#family-selector option').count(), 2, 'conserva la familia original');
+    assert.equal(errors.length, 0, errors.join('; '));
+    console.log('✓ aceptar invitación sin perder la familia original');
     await context.close();
   }
 } finally {

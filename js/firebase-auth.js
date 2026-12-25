@@ -233,18 +233,15 @@
     } catch (error) {
       entries = [];
     }
-    if (!entries.length) {
-      const legacy = await db
-        .collection("families")
-        .doc(legacyFamilyId)
-        .collection("members")
-        .doc(user.uid)
-        .get();
-      if (legacy.exists) {
-        const member = legacy.data() || {};
-        if (member.active === true && Access.normalizeRole(member.role)) {
+    if (!entries.some(item => item.familyId === legacyFamilyId)) {
+      try {
+        const legacy = await db.collection("families").doc(legacyFamilyId).collection("members").doc(user.uid).get();
+        const member = legacy.exists ? legacy.data() || {} : null;
+        if (member && member.active === true && Access.normalizeRole(member.role)) {
           entries.push({ familyId: legacyFamilyId, role: member.role, active: true });
         }
+      } catch (error) {
+        if (!entries.length) throw error;
       }
     }
     return Promise.all(entries.map(async entry => {
@@ -322,6 +319,7 @@
         <button class="btn" id="member-mode" type="button" hidden>Volver a mi familia</button>
         <button class="btn" id="logout" type="button" hidden>Cerrar sesión</button>
       </div>
+      <div id="family-invitations" class="list" hidden style="margin-top:12px"></div>
       <div id="family-controls" class="stack" hidden style="margin-top:12px;gap:8px">
         <label for="family-selector">Familia activa</label>
         <select id="family-selector"></select>

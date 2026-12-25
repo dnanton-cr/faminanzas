@@ -2,7 +2,7 @@
 // Imita lo mínimo que usa Faminanzas: auth con Google, Firestore (get/set/update/delete/add/batch/where/orderBy).
 (function () {
   const DB = (window.__DB = window.__DB || {});       // ruta del documento → datos
-  const STATS = (window.__STATS = { reads: 0, writes: 0, maxBatch: 0, calls: [] });
+  const STATS = (window.__STATS = { reads: 0, writes: 0, maxBatch: 0 });
   let tick = 0;
   class Timestamp { constructor(s, n) { this.seconds = s; this.nanoseconds = n; } }
   const SERVER = { __ts: true }, DEL = { __del: true };
@@ -56,7 +56,7 @@
       add: async data => { const r = q.doc(); await r.set(data); return r; },
       get: async () => {
         let docs = Object.keys(DB).filter(p => p.startsWith(path + '/') && p.split('/').length === path.split('/').length + 1).map(p => ({ p, d: DB[p] }));
-        (filters || []).forEach(([f, op, v]) => { docs = docs.filter(x => { const a = x.d[f]; if (!a) return false; return op === '>' ? (a.seconds > v.seconds || (a.seconds === v.seconds && a.nanoseconds > v.nanoseconds)) : false; }); });
+        (filters || []).forEach(([f, op, v]) => { docs = docs.filter(x => { const a = x.d[f]; if (!a) return false; if (op === '==') return a === v; return op === '>' ? (a.seconds > v.seconds || (a.seconds === v.seconds && a.nanoseconds > v.nanoseconds)) : false; }); });
         if (order) docs.sort((a, b) => a.d[order].seconds - b.d[order].seconds || a.d[order].nanoseconds - b.d[order].nanoseconds);
         STATS.reads += docs.length;
         const s = docs.map(x => snapDoc(x.p));
@@ -89,14 +89,6 @@
     signOut: async () => { user = null; listeners.forEach(cb => cb(null)); }
   });
   auth.GoogleAuthProvider = function () {};
-  const functions = () => ({
-    httpsCallable: name => async data => {
-      STATS.calls.push({ name, data: clone(data) });
-      const handlers = window.__FUNCTION_HANDLERS || {};
-      if (typeof handlers[name] === 'function') return handlers[name](data);
-      return { data: {} };
-    }
-  });
-  window.firebase = { apps: [], initializeApp() { this.apps.push({}); }, auth, firestore, functions };
+  window.firebase = { apps: [], initializeApp() { this.apps.push({}); }, auth, firestore };
   window.__login = () => { user = window.__USER; listeners.forEach(cb => cb(user)); };
 })();
