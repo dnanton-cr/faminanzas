@@ -70,6 +70,17 @@ try {
   await page.waitForSelector('.family-report');
   const informeTablero = await page.locator('.family-report').textContent();
   ok(informeTablero.includes('Informe de la familia') && informeTablero.includes('Balance del mes') && informeTablero.includes('Tasa de ahorro'), 'tablero principal muestra el resumen formateado');
+  await page.waitForFunction(() => window.FaminanzasProjects.status() === 'real' && window.FMConta.C.estado === 'listo');
+  await page.click('[data-a="export-summary"]');
+  await page.waitForSelector('#modal:not([hidden])');
+  const realDownloadPromise = page.waitForEvent('download');
+  await page.click('[data-a="download-summary-json"]');
+  const realDownload = await realDownloadPromise;
+  const realExport = JSON.parse(fs.readFileSync(await realDownload.path(), 'utf8'));
+  ok(realExport.mode === 'real' && realExport.period === '2026-11', 'el resumen real usa la familia y el período cargados');
+  ok(realExport.metrics.income > 0 && realExport.accounting.months.length > 0, 'el resumen real incluye métricas e historial');
+  ok(!JSON.stringify(realExport).includes('UBER TRIP'), 'el resumen real no incluye descripciones de movimientos');
+  await page.click('[data-a="close"]');
   await page.click('a[href="#contabilidad"]');
   await page.waitForSelector('.cx-tabs');
   const txt = () => page.locator('#view').innerText();

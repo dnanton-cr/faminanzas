@@ -54,3 +54,14 @@ Hay dos versiones de reglas: `firestore.compatible.rules` conserva los permisos 
 - En ambas versiones de reglas, solo `admin` escribe minutas y datos operativos; `editor` y `lector` son de solo lectura. En `firestore.compatible.rules`, `editor` y `lector` leen minutas **solo si la familia activa `config/visibilidad.reuniones_lector`** (apagado por defecto). El interruptor lo ve el admin y las reglas backend lo hacen cumplir. Reglas con validación de forma (`reunionValida`).
 - Migrar las existentes (están en el proyecto nanton-hub, colección `gf_meetings`): ejecutar el script con `--reuniones-key CLAVE_NANTON_HUB.json` (simulacro primero).
 - Pruebas: `node --test test/reuniones.test.mjs` (32) y la sección REUNIONES de `test/browser.mjs`.
+
+## Resumen exportable (primera etapa)
+
+El botón **Exportar resumen** del Tablero genera una instantánea manual, sin llamada a una IA ni escrituras en Firestore. Permite descargar:
+
+- **JSON** (`resumen-familia-AAAA-MM.json`): versión estructurada con `generatedAt`, `family`, `period`, `metrics`, `accounting`, `goals`, `projects`, `tasks`, `investments`, `assets` y `liabilities`.
+- **Markdown** (`resumen-familia-AAAA-MM.md`): versión legible con métricas, categorías, objetivos, proyectos y tareas pendientes.
+
+Los importes del JSON se normalizan a **CRC** y conservan `exchangeRate`; los registros de inversiones, activos y pasivos conservan además su moneda y valores originales. No se exportan transacciones individuales, clientes, minutas, correos, teléfonos ni otros datos de contacto. El JSON está pensado como entrada futura para un agente ejecutado en un backend de confianza; esta etapa no envía datos externamente.
+
+Las pruebas del formato están en `test/resumen-export.test.mjs` y los flujos de descarga en `test/browser.mjs` y `test/family-browser.mjs`.
