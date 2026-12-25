@@ -18,6 +18,8 @@ Cloud Functions exige el plan Blaze, así que no se usa. El navegador escribe en
 - **Cambiar rol o desactivar:** solo un admin, y nunca sobre su propia cuenta (así siempre queda un admin). No se borran perfiles; se desactivan.
 - **Renombrar:** solo un admin.
 
+**Editar un integrante:** el botón **Editar** llena el formulario con su correo. Si el perfil no tiene correo (creado a mano en Firebase), se completa cuando esa persona entra; requiere las reglas publicadas.
+
 **Antes de publicar:** los administradores deben tener `role: "admin"` exacto en `families/{fid}/members/{uid}`.
 
 **Familia `nz`:** desactivar a alguien no le quita el acceso a las colecciones antiguas de Finanzas_NZ; hay que borrar también `usuarios/{correo}`.

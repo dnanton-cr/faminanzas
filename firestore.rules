@@ -200,6 +200,13 @@ service cloud.firestore {
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'active', 'updatedAt'])
                     && request.resource.data.role in ['reader', 'editor', 'admin']
                     && request.resource.data.active is bool;
+      // Cada quien puede completar su propio correo (verificado) si su perfil no lo tiene.
+      allow update: if autenticado()
+                    && request.auth.uid == userId
+                    && resource.data.active == true
+                    && resource.data.get('email', '') == ''
+                    && request.resource.data.email == correo()
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'updatedAt']);
       allow delete: if false;
     }
 
