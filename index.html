@@ -258,6 +258,8 @@ h1{font:700 clamp(26px,4vw,34px)/1.1 var(--display);letter-spacing:-.02em;text-w
 <script src="js/project-budget-ui.js"></script>
 <script src="js/advisor.js"></script>
 <script src="js/resumen-export.js"></script>
+<script src="js/informe.js"></script>
+<script src="js/informe-ui.js"></script>
 <script src="js/billing-core.js"></script>
 <script src="js/billing-repo.js"></script>
 <script src="js/billing-ui.js"></script>
@@ -1036,6 +1038,8 @@ function render(){
     if (!demo && v.id === 'familia' && FA) FA.mount();
   }
 
+  if (window.FaminanzasInformeUI) window.FaminanzasInformeUI.onRender(v.id);
+
   document.querySelectorAll('[data-a="cur"]').forEach(function (b) {
     b.setAttribute('aria-pressed', String(b.dataset.v === S.cur));
   });
@@ -1070,18 +1074,44 @@ function exportContext(){
 }
 function exportSummary(){
  try{
-  if(!window.FaminanzasSummary)throw new Error('El módulo de exportación no está disponible.');
-  var snapshot=FaminanzasSummary.build(exportContext()),m=snapshot.metrics;
-  S.exportSnapshot=snapshot;
-  var row=function(label,value){return'<div class="row"><span>'+label+'</span><span class="n">'+value+'</span></div>'};
-  openModal('<button type="button" class="btn sm x" data-a="close">Cerrar</button><div><p class="eyebrow">Primera etapa · manual</p><h2 id="mt">Resumen exportable</h2><p class="note">Período '+esc(snapshot.period)+' · importes en CRC con tasa US$1 = CRC '+nf.format(snapshot.exchangeRate)+'.</p></div>'+
-   '<div class="list">'+row('Ingresos',moneyOriginal(m.income,'CRC'))+row('Gastos',moneyOriginal(m.expenses,'CRC'))+row('Balance',moneyOriginal(m.balance,'CRC'))+row('Tasa de ahorro',m.savingsRate==null?'—':pc(m.savingsRate))+row('Patrimonio neto',moneyOriginal(m.netWorth,'CRC'))+'</div>'+
-   '<p class="note">El JSON incluye métricas, categorías, objetivos, proyectos, tareas y patrimonio en una estructura lista para reutilización posterior. No incluye transacciones individuales ni datos de contacto. Markdown es una versión legible del mismo resumen.</p>'+
-   '<div class="stack"><button type="button" class="btn primary" data-a="download-summary-json">Descargar JSON</button><button type="button" class="btn" data-a="download-summary-md">Descargar Markdown</button></div>');
+  if(!window.FaminanzasSummary||!window.FaminanzasInformeUI)throw new Error('El módulo de exportación no está disponible.');
+  FaminanzasInformeUI.open();
  }catch(error){toast(error.message||'No se pudo generar el resumen.')}
 }
+/* Datos de un mes hasta la fecha de corte, en colones. null = sin datos. */
+function reportMonthData(month,until){
+ if(Access.isDemo(window.faminanzasUser)){
+  if(month==='2026-12'){
+   var day=Number(until.slice(8,10)),tx=TX.filter(function(t){return t.day<=day}),cats={},I=0,E=0;
+   tx.forEach(function(t){if(t.type==='in')I+=t.amt;else{E+=t.amt;cats[t.cat]=(cats[t.cat]||0)+t.amt}});
+   return{income:I,expenses:E,byCat:cats,budget:BUD};
+  }
+  var k=['2026-07','2026-08','2026-09','2026-10','2026-11'].indexOf(month);
+  return k<0?null:{income:HIST.i[k],expenses:HIST.e[k],byCat:{},budget:{},porDia:false};
+ }
+ var D=FMConta.C.D,Core=FMConta.Core,rate=currentRate(),conv=function(v){return(Number(v)||0)*rate};
+ var txs=D.tx.filter(function(t){return !t.borrado&&t.mes===month&&(!t.fecha||t.fecha<=until)});
+ var income=Core.ingresoTotalMes(D,month)-sum(D.ingresos.filter(function(i){return i.tipo!=='recurrente'&&i.mes===month&&i.fecha>until}),function(i){return i.monto_usd||0});
+ if(!txs.length&&!(income>0))return null;
+ var spent=Core.agregar(txs,function(t){return t.categoria||'Otros'}),b=Core.presupuestoDe(D,month,window.PlanCore),budget={},byC={};
+ Object.keys(spent).forEach(function(c){byC[c]=conv(spent[c])});
+ if(b&&b.por_categoria)Object.keys(b.por_categoria).forEach(function(c){budget[c]=conv(b.por_categoria[c])});
+ return{income:income>0?conv(income):null,expenses:conv(sum(txs,function(t){return t.monto_usd||0})),byCat:byC,budget:budget};
+}
+if(window.FaminanzasInformeUI)FaminanzasInformeUI.bind({
+ demoCorte:'2026-12-16',
+ check:function(){exportContext()},
+ snapshot:function(){return FaminanzasSummary.build(exportContext())},
+ monthData:reportMonthData,
+ currency:function(){return S.cur},
+ members:function(){return memberItems()||[]},
+ people:function(){return peopleItems()||[]},
+ openModal:openModal,
+ toast:function(m){toast(m)},
+ render:function(){render()}
+});
 function downloadSummary(format){
- var snapshot=S.exportSnapshot;if(!snapshot)return toast('Genera primero el resumen.');
+ var snapshot;try{snapshot=FaminanzasSummary.build(exportContext())}catch(error){return toast(error.message)}
  var json=format==='json',content=json?JSON.stringify(snapshot,null,2):FaminanzasSummary.toMarkdown(snapshot),blob=new Blob([content],{type:json?'application/json;charset=utf-8':'text/markdown;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download=FaminanzasSummary.fileName(snapshot,format);document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},0);toast('Descarga '+ (json?'JSON':'Markdown') +' generada.');
 }
@@ -1091,7 +1121,7 @@ function report(){
  openModal('<button class="btn sm x" data-a="close">Cerrar</button><div><p class="eyebrow">Familia Rojas Mora</p><h2 id="mt">Informe de diciembre 2026</h2><p class="note">Vista previa, al día 16 del mes.</p></div>'+
  '<div class="list"><div class="row"><span>Ingresos</span><span class="n">'+money(I)+'</span></div><div class="row"><span>Gastos</span><span class="n">'+money(E)+'</span></div><div class="row"><span>Ahorro</span><span class="n pos">'+money(I-E)+' ('+pc((I-E)/I,0)+')</span></div><div class="row"><span>Patrimonio neto</span><span class="n">'+money(nw())+'</span></div><div class="row"><span>Rentabilidad promedio de los proyectos</span><span class="n">'+(averageProjectReturn()==null?'—':spc(averageProjectReturn()))+'</span></div></div>'+
  '<p><b>Para conversar en familia:</b> '+(al.length?'revisar el presupuesto de '+al.map(function(a){return a.cat.toLowerCase()}).join(' y ')+'; ':'')+'decidir si se acelera el pago del préstamo del vehículo; y confirmar el precio mínimo para el lote.</p>'+
- '<div class="stack"><button type="button" class="btn primary" data-a="export-summary">Generar resumen exportable</button><span class="note">Descarga JSON y Markdown. La exportación a PDF queda para una etapa posterior.</span></div>');
+ '<div class="stack"><button type="button" class="btn primary" data-a="export-summary">Generar resumen exportable</button><span class="note">Informe en PDF o HTML, con periodicidad a elegir.</span></div>');
 }
 function advisor(){
  if(!Access.isDemo(window.faminanzasUser)){toast('La asesoría de ejemplo solo está disponible en la maqueta');return}
