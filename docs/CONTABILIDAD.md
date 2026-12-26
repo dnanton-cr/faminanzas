@@ -55,13 +55,12 @@ Hay dos versiones de reglas: `firestore.compatible.rules` conserva los permisos 
 - Migrar las existentes (están en el proyecto nanton-hub, colección `gf_meetings`): ejecutar el script con `--reuniones-key CLAVE_NANTON_HUB.json` (simulacro primero).
 - Pruebas: `node --test test/reuniones.test.mjs` (32) y la sección REUNIONES de `test/browser.mjs`.
 
-## Resumen exportable (primera etapa)
+## Informe de avance exportable
 
-El botón **Exportar resumen** del Tablero genera una instantánea manual, sin llamada a una IA ni escrituras en Firestore. Permite descargar:
+**Exportar resumen** (arriba de la pantalla) crea un informe a una fecha de corte, con período mensual, trimestral, semestral o anual, comentario del asesor y secciones a elegir.
 
-- **JSON** (`resumen-familia-AAAA-MM.json`): versión estructurada con `generatedAt`, `family`, `period`, `metrics`, `accounting`, `goals`, `projects`, `tasks`, `investments`, `assets` y `liabilities`.
-- **Markdown** (`resumen-familia-AAAA-MM.md`): versión legible con métricas, categorías, objetivos, proyectos y tareas pendientes.
-
-Los importes del JSON se normalizan a **CRC** y conservan `exchangeRate`; los registros de inversiones, activos y pasivos conservan además su moneda y valores originales. No se exportan transacciones individuales, clientes, minutas, correos, teléfonos ni otros datos de contacto. El JSON está pensado como entrada futura para un agente ejecutado en un backend de confianza; esta etapa no envía datos externamente.
-
-Las pruebas del formato están en `test/resumen-export.test.mjs` y los flujos de descarga en `test/browser.mjs` y `test/family-browser.mjs`.
+- Salidas: PDF (desde la impresión del navegador), archivo HTML, compartir y correo preparado (el archivo se adjunta a mano). JSON y Markdown siguen disponibles.
+- Los movimientos se cortan en la fecha elegida. Objetivos, proyectos, tareas y patrimonio muestran el estado del día en que se genera, porque no se guarda historial.
+- Programación: `families/{fid}/config/informes` (`frecuencia`, `proximo`, `ultimo`). La app avisa en el Tablero al administrador; no envía correos sola (plan gratuito, sin servidor). También genera un recordatorio `.ics`.
+- No incluye movimientos individuales. No requiere cambios en las reglas.
+- Código: `js/informe.js` (puro) y `js/informe-ui.js`. Pruebas: `test/informe.test.mjs` y `test/informe-browser.mjs`.
