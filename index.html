@@ -917,7 +917,7 @@ function vFacturacion(){
  return window.FaminanzasBillingUI?window.FaminanzasBillingUI.view():'<div class="card"><h2>No se pudo cargar la facturación</h2></div>';
 }
 function vPlanes(){
- return window.FaminanzasPlanes?window.FaminanzasPlanes.view(money):'<div class="card"><h2>No se pudieron cargar los planes</h2></div>';
+ return window.FaminanzasPlanes?window.FaminanzasPlanes.view(money,currentRate()):'<div class="card"><h2>No se pudieron cargar los planes</h2></div>';
 }
 function vAyuda(){
  return window.FaminanzasAyuda?window.FaminanzasAyuda.view({demo:Access.isDemo(window.faminanzasUser)}):'<div class="card"><h2>No se pudo cargar la ayuda</h2></div>';
