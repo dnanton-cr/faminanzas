@@ -155,20 +155,21 @@
     return mapa;
   }
   // Presupuesto del mes: plan 2027 si existe, si no el doc del mes, si no la plantilla más reciente.
-  function presupuestoDe(D, mes, PlanCore) {
-    const delPlan = PlanCore && D.plan ? PlanCore.presupuestoDelMes(D.plan, mes) : null;
+  function presupuestoDe(D, mes, PlanCore, projects, options) {
+    const opts = Object.assign({ rates: D.ajustes }, options || {});
+    const delPlan = PlanCore && D.plan ? PlanCore.presupuestoDelMes(D.plan, mes, projects, opts) : null;
     if (delPlan) return delPlan;
     if (D.presupuestos[mes]) return D.presupuestos[mes];
     const meses = Object.keys(D.presupuestos).sort();
     return meses.length ? D.presupuestos[meses[meses.length - 1]] : null;
   }
-  function resumenMes(D, mes, PlanCore) {
+  function resumenMes(D, mes, PlanCore, projects, options) {
     const txs = D.tx.filter(t => t.mes === mes && !t.borrado);
     const gasto = sum(txs, t => t.monto_usd);
     const ingreso = ingresoTotalMes(D, mes);
     return { txs, gasto, ingreso, balance: ingreso - gasto, hayIngreso: ingreso > 0,
       porCat: agregar(txs, t => t.categoria || 'Otros'), porPer: agregar(txs, t => t.persona || '—'),
-      presupuesto: presupuestoDe(D, mes, PlanCore) };
+      presupuesto: presupuestoDe(D, mes, PlanCore, projects, options) };
   }
   // Serie de los últimos n meses con gasto (hasta `hasta` inclusive).
   function serieMeses(D, hasta, n) {

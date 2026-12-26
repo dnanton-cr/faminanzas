@@ -44,7 +44,7 @@
 
   function budget(D, Core, PlanCore, today, rate) {
     if (!D) return [];
-    const summary = Core.resumenMes(D, monthKey(today), PlanCore);
+    const summary = Core.resumenMes(D, monthKey(today), PlanCore, root.FaminanzasProjects ? root.FaminanzasProjects.items('proyectos') : []);
     const limits = (summary.presupuesto && summary.presupuesto.por_categoria) || {};
     return Object.keys(limits).filter(c => num(limits[c]) > 0).map(c => ({
       name: c, spent: num(summary.porCat[c]) * rate, limit: num(limits[c]) * rate, ratio: num(summary.porCat[c]) / num(limits[c])

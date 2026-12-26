@@ -86,7 +86,7 @@
   function render(C) {
     const D = C.D, F = M.F();
     if (!D.tx.length) return M.vacio();
-    const mes = M.mesActual(), r = Core.resumenMes(D, mes, root.PlanCore), personas = Core.listaPersonas(D);
+    const mes = M.mesActual(), r = Core.resumenMes(D, mes, root.PlanCore, root.FaminanzasProjects ? root.FaminanzasProjects.items('proyectos') : []), personas = Core.listaPersonas(D);
     const top = o => Object.entries(o).sort((a, b) => b[1] - a[1])[0];
     const tc = top(r.porCat), tp = top(r.porPer), pt = r.presupuesto && r.presupuesto.total != null ? r.presupuesto.total : null, dif = pt != null ? r.gasto - pt : null;
     const kpis = '<section class="kpis">'
@@ -114,7 +114,7 @@
     if (C.estado !== 'listo') return '<div class="card"><h2>Cargando…</h2><p class="sub">Leyendo los datos de tu familia.</p></div>';
     const D = C.D, F = M.F();
     if (!D.tx.length && !D.ingresos.length) return '<div class="card"><h2>Resultados de la familia</h2><p class="sub">Todavía no hay movimientos cargados.</p></div>';
-    const mes = M.mesActual(), r = Core.resumenMes(D, mes, root.PlanCore);
+    const mes = M.mesActual(), r = Core.resumenMes(D, mes, root.PlanCore, root.FaminanzasProjects ? root.FaminanzasProjects.items('proyectos') : []);
     const ahorro = r.hayIngreso ? r.balance / r.ingreso : null;
     const ms = Core.serieMeses(D, mes, 6), porMes = Core.agregar(D.tx.filter(t => !t.borrado), t => t.mes);
     return '<p class="note">Vista de consulta · ' + Core.nombreMes(mes) + '</p><section class="kpis">'
@@ -154,7 +154,7 @@
         + 'Migra los datos desde <b>Finanzas_NZ</b> o carga tu primer estado de cuenta en <b>Contabilidad</b>.</p>'
         + '<div class="stack" style="margin-top:12px"><a class="btn primary" href="#contabilidad">Ir a Contabilidad</a></div></div>';
     }
-    const mes = M.mesActual(), r = Core.resumenMes(D, mes, root.PlanCore), personas = Core.listaPersonas(D);
+    const mes = M.mesActual(), r = Core.resumenMes(D, mes, root.PlanCore, root.FaminanzasProjects ? root.FaminanzasProjects.items('proyectos') : []), personas = Core.listaPersonas(D);
     const ahorro = r.hayIngreso ? r.balance / r.ingreso : null;
     const ms = Core.serieMeses(D, mes, 6);
     const porMesG = Core.agregar(D.tx.filter(t => !t.borrado), t => t.mes);

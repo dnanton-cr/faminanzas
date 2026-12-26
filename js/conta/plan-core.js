@@ -1,22 +1,39 @@
 // plan-core.js — Cálculos del presupuesto anual (sin DOM ni Firebase).
 // Lo usan presupuesto.html y plan-panel.js. El plan vive en Firestore: config/plan2027.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.PlanCore = factory();
-}(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(root);
+  else root.PlanCore = factory(root);
+}(typeof self !== 'undefined' ? self : globalThis, function (root) {
   const ANIO = 2027;
   const DOC_ID = 'plan' + ANIO;
   const MESES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Set','Oct','Nov','Dic'];
   const FRECUENCIAS = { unica: 0, mensual: 1, bimestral: 2, trimestral: 3, semestral: 6, anual: 12 };
   const mesKey = i => ANIO + '-' + String(i + 1).padStart(2, '0');
   const suma = a => a.reduce((s, x) => s + (Number(x) || 0), 0);
+  const proyectosDelPlan = (plan, projects, options) => {
+    const opts = options || {};
+    const api = opts.budgetApi || (root && root.FaminanzasProjectBudget);
+    const generated = api && Array.isArray(projects) ? api.entriesForProjects(projects, ANIO, opts) : [];
+    const ids = new Set(generated.map(entry => entry.id));
+    const projectIds = new Set(generated.map(entry => entry.proyectoId));
+    const existing = (plan && Array.isArray(plan.proyectos) ? plan.proyectos : []).filter(entry =>
+      entry && !ids.has(entry.id) && !(entry.proyectoId && projectIds.has(entry.proyectoId))
+    );
+    return existing.concat(generated);
+  };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
   const money = n => (n < -0.5 ? '−$' : '$') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
 
   // 12 montos: cuánto se paga de este proyecto en cada mes del año.
   function pagosDe(p) {
     const out = Array(12).fill(0);
+    if (Number(p.anio) && Number(p.anio) !== ANIO) return out;
     const monto = Number(p.monto) || 0;
+    const meses = Array.isArray(p.mesesPago) ? p.mesesPago.map(value => Number(value)).filter(value => value >= 1 && value <= 12) : [];
+    if (meses.length) {
+      meses.forEach(value => { out[value - 1] += monto; });
+      return out;
+    }
     const ini = Math.min(12, Math.max(1, Number(p.mes) || 1)) - 1;
     const paso = FRECUENCIAS[p.frecuencia] || 0;
     if (!paso) out[ini] = monto;
@@ -29,6 +46,7 @@
   // p.desde = mes en que se empieza a apartar; p.ahorrado = lo que ya se tiene;
   // p.cuotas = { mes: monto } fijados a mano. Los meses libres se reparten lo que falta.
   function reserva(p) {
+    if (p.tipo === 'income' || (p.importado && p.recurrente)) return { cuotas: Array(12).fill(0), activo: Array(12).fill(false), manual: Array(12).fill(false), faltantes: [] };
     const pagos = pagosDe(p), fijas = p.cuotas || {};
     const cuotas = Array(12).fill(0), activo = Array(12).fill(false), manual = Array(12).fill(false), faltantes = [];
     let ini = Math.min(12, Math.max(1, Number(p.desde) || 1)) - 1;
@@ -59,19 +77,24 @@
     return out;
   }
 
-  function planMensual(plan) {
-    const cats = plan.categorias || {};
+  function planMensual(plan, projects, options) {
+    const cats = (plan && plan.categorias) || {};
     const regular = suma(Object.values(cats));
-    const pagos = (plan.proyectos || []).map(p => ({ p, m: pagosDe(p) }));
+    const pagos = proyectosDelPlan(plan, projects, options).map(p => ({ p, m: pagosDe(p) }));
     return MESES.map((_, i) => {
       const porCategoria = Object.assign({}, cats);
-      let proy = 0;
+      let proy = 0, ingresos = 0, reembolsables = 0;
       for (const { p, m } of pagos) {
         if (!m[i]) continue;
-        proy += m[i];
-        porCategoria[p.categoria] = (porCategoria[p.categoria] || 0) + m[i];
+        if (p.tipo === 'income') ingresos += m[i];
+        else {
+          proy += m[i];
+          if (p.reembolsable) reembolsables += m[i];
+          porCategoria[p.categoria] = (porCategoria[p.categoria] || 0) + m[i];
+        }
       }
-      return { mes: mesKey(i), regular, proyectos: proy, total: regular + proy, porCategoria };
+      const total = regular + proy;
+      return { mes: mesKey(i), regular, proyectos: proy, ingresos, reembolsables, total, totalNeto: total - reembolsables, balance: ingresos - total + reembolsables, porCategoria };
     });
   }
 
@@ -115,21 +138,23 @@
   }
 
   // Formato que ya entiende el dashboard para un mes de 2027.
-  function presupuestoDelMes(plan, mes) {
+  function presupuestoDelMes(plan, mes, projects, options) {
     if (!plan || !mes || !mes.startsWith(ANIO + '-')) return null;
-    const m = planMensual(plan)[Number(mes.slice(5, 7)) - 1];
+    const m = planMensual(plan, projects, options)[Number(mes.slice(5, 7)) - 1];
     if (!m) return null;
     const por_persona = {};
     for (const [k, v] of Object.entries(plan.participacion || {})) por_persona[k] = Math.round(m.total * v);
-    return { mes, total: Math.round(m.total), por_categoria: m.porCategoria, por_persona };
+    return { mes, total: Math.round(m.total), total_neto: Math.round(m.totalNeto), por_categoria: m.porCategoria, por_persona, ingresos_proyectos: m.ingresos, reembolsables: Math.round(m.reembolsables), balance_proyectado: Math.round(m.balance) };
   }
 
   // Avance real contra el plan, hasta el mes `hasta` (1-12; 0 = año sin iniciar).
-  function seguimiento(plan, tx, hasta) {
+  function seguimiento(plan, tx, hasta, budgetProjects, options) {
     const vinc = plan.vinculos || {};
-    const ids = new Set((plan.proyectos || []).map(p => p.id));
+    const allProjects = proyectosDelPlan(plan, budgetProjects, options);
+    const expenseProjects = allProjects.filter(p => p.tipo !== 'income');
+    const ids = new Set(expenseProjects.map(p => p.id));
     const esProy = t => ids.has(vinc[t._id]);
-    const meses = planMensual(plan).map(m => Object.assign(m, { realRegular: 0, realProyectos: 0 }));
+    const meses = planMensual(plan, budgetProjects, options).map(m => Object.assign(m, { realRegular: 0, realProyectos: 0 }));
     const catReal = {};
     for (const t of tx) {
       if (!t.mes || !t.mes.startsWith(ANIO + '-')) continue;
@@ -141,7 +166,7 @@
         if (i < hasta) catReal[t.categoria || 'Otros'] = (catReal[t.categoria || 'Otros'] || 0) + (t.monto_usd || 0);
       }
     }
-    const proyectos = (plan.proyectos || []).map(p => {
+    const proyectos = expenseProjects.map(p => {
       const pagos = pagosDe(p);
       const suyos = tx.filter(t => vinc[t._id] === p.id);
       return { p, total: suma(pagos), vence: suma(pagos.slice(0, hasta)), pagado: suma(suyos.map(t => t.monto_usd)), tx: suyos };
@@ -153,13 +178,17 @@
     const regularAnual = suma(meses.map(m => m.regular));
     const proyeccion = (hasta ? realRegular / hasta * 12 : regularAnual)
       + suma(proyectos.map(x => Math.max(x.total, x.pagado)));
-    const categorias = [...new Set([...Object.keys(plan.categorias || {}), ...Object.keys(catReal)])]
-      .map(c => ({ nombre: c, plan: (Number((plan.categorias || {})[c]) || 0) * hasta, real: catReal[c] || 0 }))
+    const ingresosAnuales = suma(meses.map(m => m.ingresos || 0));
+    const reembolsosAnuales = suma(meses.map(m => m.reembolsables || 0));
+    const categorias = [...new Set([...Object.keys((plan && plan.categorias) || {}), ...Object.keys(catReal)])]
+      .map(c => ({ nombre: c, plan: (Number(((plan && plan.categorias) || {})[c]) || 0) * hasta, real: catReal[c] || 0 }))
       .sort((a, b) => (b.real - b.plan) - (a.real - a.plan) || b.plan - a.plan);
     return { meses, proyectos, categorias, planRegular, realRegular, planAnual, proyeccion,
+      ingresosAnuales, reembolsosAnuales, costoNetoAnual: planAnual - reembolsosAnuales,
+      proyeccionNeta: proyeccion - ingresosAnuales - reembolsosAnuales,
       pagadoProyectos: suma(proyectos.map(x => x.pagado)), totalProyectos: suma(proyectos.map(x => x.total)) };
   }
 
   return { ANIO, DOC_ID, MESES, FRECUENCIAS, mesKey, suma, esc, money, pagosDe, totalProyecto,
-    reserva, apartadoMensual, planMensual, mesesBase, baseHistorica, participacion, presupuestoDelMes, seguimiento };
+    reserva, apartadoMensual, planMensual, proyectosDelPlan, mesesBase, baseHistorica, participacion, presupuestoDelMes, seguimiento };
 }));
