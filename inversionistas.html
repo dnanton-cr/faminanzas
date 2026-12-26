@@ -120,8 +120,8 @@ footer{font-size:13px;color:var(--ink-2);border-top:1px solid var(--line);paddin
     <p class="intro">Suscripción mensual en dólares, más un pago único de implementación por familia nueva. Los precios en colones usan un tipo de cambio de ejemplo de ₡510.</p>
     <div class="grid g3" id="plans"></div>
     <div class="grid g2" style="margin-top:14px">
-      <div class="card"><h3>Implementación única: $300</h3><p>Aproximadamente ₡153,000. Incluye migrar las hojas de cálculo de la familia, configurar sus cuentas, objetivos y presupuesto, y una sesión de capacitación.</p></div>
-      <div class="card"><h3>Ingreso mensual promedio por familia: unos $45</h3><p>Con una mezcla supuesta de 40% Esencial, 40% Familia y 20% Patrimonio: 0.4 × 19 + 0.4 × 45 + 0.2 × 99 = $45.40. Un segundo canal, la licencia para asesores y contadores que atienden varias familias, queda por definir tras las entrevistas.</p></div>
+      <div class="card"><h3>Implementación única: $300</h3><p>Aproximadamente ₡153,000. Opcional en el plan Autónomo y obligatoria en los acompañados. Incluye migrar las hojas de cálculo de la familia, configurar sus cuentas, objetivos y presupuesto, y una sesión de capacitación.</p></div>
+      <div class="card"><h3>Ingreso mensual promedio por familia: unos $80</h3><p>Con una mezcla supuesta de 40% Autónomo, 40% Acompañado y 20% Acompañado con IA: 0.4 × 50 + 0.4 × 100 + 0.2 × 100 = $80. El consumo de IA se traslada a la familia y no se cuenta como ingreso ni como costo. Un segundo canal, la licencia para asesores y contadores que atienden varias familias, queda por definir tras las entrevistas.</p></div>
     </div>
     <div class="card" style="margin-top:14px">
       <h3>Referencias de la competencia</h3>
@@ -142,7 +142,7 @@ footer{font-size:13px;color:var(--ink-2);border-top:1px solid var(--line);paddin
     <p class="intro" id="proy-intro"></p>
     <div class="kpis" id="proy-kpis"></div>
     <div class="card" style="margin-top:14px"><div class="scroll"><table class="tbl" id="pl-tbl"></table></div>
-      <p class="note" style="margin-top:8px">Supuestos: crecimiento lineal de familias dentro de cada año, $45 al mes por familia, $300 de implementación por familia nueva. No incluye abandono de clientes, impuestos ni comisiones de pago. «Equilibrio» es el número de familias cuyas suscripciones, por sí solas, cubren los costos mensuales.</p></div>
+      <p class="note" style="margin-top:8px">Supuestos: crecimiento lineal de familias dentro de cada año, $80 al mes por familia y $300 de implementación en el 60% de las familias nuevas (las acompañadas). Los costos no se han recalculado para estos planes. No incluye abandono de clientes, impuestos ni comisiones de pago. «Equilibrio» es el número de familias cuyas suscripciones, por sí solas, cubren los costos mensuales.</p></div>
   </section>
 
   <section id="capital">
@@ -182,6 +182,7 @@ footer{font-size:13px;color:var(--ink-2);border-top:1px solid var(--line);paddin
       <li><b>Cifras estimadas.</b> Costos, precios de la competencia y tamaño del mercado vienen de supuestos y búsquedas, no de cotizaciones ni de las páginas de cada proveedor.</li>
       <li><b>Confianza y datos personales.</b> La app guarda información financiera. Requiere cifrado, política de privacidad y revisión legal bajo la Ley 8968 de Costa Rica.</li>
       <li><b>Competencia gratuita.</b> Excel y las apps de los bancos cuestan cero. El valor está en el informe de resultados, la automatización y el acompañamiento.</li>
+      <li><b>Costo de la asesoría sin calcular.</b> El 60% de las familias tendría una sesión mensual de 45 minutos. En el año 3 serían cerca de 2,000 sesiones y el rubro de soporte y asesoría ($28,000) deja unos $14 por sesión, sin contar el soporte. Hay que cotizar la hora de asesoría.</li>
       <li><b>Equipo pequeño.</b> Hoy una sola persona desarrolla y vende. El plan reparte el capital para contratar desarrollo y soporte.</li>
       <li><b>Sin asesoría de inversión.</b> La app ordena información; no recomienda qué comprar ni vender. Falta confirmar con un abogado si alguna función cae en una actividad regulada.</li>
     </ul></div>
@@ -193,13 +194,14 @@ footer{font-size:13px;color:var(--ink-2);border-top:1px solid var(--line);paddin
   </footer>
 </div>
 
+<script src="js/planes.js"></script>
 <script>
 (function(){
 var $=function(s){return document.querySelector(s)};
 var sum=function(a){return a.reduce(function(s,x){return s+x},0)};
 var usd=function(n){return(n<0?'−':'')+'$'+Math.abs(Math.round(n)).toLocaleString('en-US')};
 var usdS=function(n){return(n>0?'+':'')+usd(n)};
-var RATE=510,ARPA=45,SETUP=300;
+var RATE=510,ARPA=80,SETUP=300*0.6; /* implementación: solo las familias acompañadas */
 var END=[40,150,400],COST=[18000,50000,120000];
 var CATS=[
  ['Desarrollo del producto',[8000,22000,45000]],
@@ -213,18 +215,14 @@ CATS.forEach(function(c,i){});
 [0,1,2].forEach(function(y){if(sum(CATS.map(function(c){return c[1][y]}))!==COST[y])throw new Error('Los costos del año '+(y+1)+' no suman')});
 
 /* Precios */
-var PLANS=[
- {n:'Esencial',p:19,rec:false,l:['1 familia y hasta 3 usuarios','Objetivos y presupuesto','Activos y pasivos']},
- {n:'Familia',p:45,rec:true,l:['Todo lo de Esencial','Inversiones, proyectos y CRM','Tablero de resultados e informe PDF','Hasta 8 usuarios']},
- {n:'Patrimonio',p:99,rec:false,l:['Todo lo de Familia','Varias entidades: empresas y fideicomisos','Acceso para contador o asesor','Reportes personalizados']}
-];
-$('#plans').innerHTML=PLANS.map(function(x){var col=Math.round(x.p*RATE/500)*500;return '<div class="card plan'+(x.rec?' rec':'')+'">'+(x.rec?'<span class="chip brand">Plan recomendado</span>':'<span class="chip">Plan</span>')+'<h3>'+x.n+'</h3><div class="pr">$'+x.p+'<small> al mes</small></div><div class="note">≈ ₡'+col.toLocaleString('en-US')+' al mes</div><ul>'+x.l.map(function(i){return '<li>'+i+'</li>'}).join('')+'</ul></div>'}).join('');
+/* Los planes salen de js/planes.js, igual que la vista para las familias. */
+$('#plans').innerHTML=FaminanzasPlanes.DATOS.planes.map(function(x){var col=Math.round(x.usd*RATE/500)*500;return '<div class="card plan"><span class="chip">'+x.lema+'</span><h3>'+x.nombre+'</h3><div class="pr">'+(x.desde?'<small>desde </small>':'')+'$'+x.usd+'<small> al mes</small></div><div class="note">≈ ₡'+col.toLocaleString('en-US')+' al mes'+(x.extra?', '+x.extra:'')+'</div><ul>'+x.incluye.map(function(i){return '<li>'+i+'</li>'}).join('')+'</ul></div>'}).join('');
 $('#comp').innerHTML=[
  ['<a href="https://x1wealth.com/compare/family-office-software">Kubera</a>','Individuos y hogares con activos diversos','$150 al año (unos $12.50 al mes)'],
  ['<a href="https://www.kubera.com/blog/family-office-software">Kubera White Label</a>','Oficinas multifamiliares','Desde $300 al mes'],
  ['<a href="https://asora.com/?p=5218">Asora</a>','Family offices pequeños','Desde €800 al mes'],
  ['<a href="https://valueaddvc.com/blog/the-best-software-tools-for-family-offices-in-2026-portfolio-reporting-and-tax">Aleta y Masttro</a>','Family offices medianos','Cerca de $900 a $1,000 al mes'],
- ['<b>Faminanzas</b>','Familias con patrimonio medio, en español','<b>$19 a $99 al mes</b>']
+ ['<b>Faminanzas</b>','Familias con patrimonio medio, en español','<b>Desde $50 al mes</b>']
 ].map(function(r){return '<tr><td>'+r[0]+'</td><td>'+r[1]+'</td><td class="n">'+r[2]+'</td></tr>'}).join('');
 
 /* Costos */
@@ -263,14 +261,14 @@ var SC=[
 ];
 var cap=function(s){return Math.ceil(Math.abs(s.mn)*1.25/500)*500};
 var raise=cap(SC[2].s);
-$('#cap-intro').textContent='En el escenario base la caja casi no baja de cero ('+usd(SC[0].s.mn)+'). Con un retraso de 4 meses necesita '+usd(cap(SC[1].s))+' y con la mitad de las familias, '+usd(cap(SC[2].s))+'. Un rango razonable para conversar es de $15,000 a $35,000.';
+$('#cap-intro').textContent='En el escenario base la caja casi no baja de cero ('+usd(SC[0].s.mn)+'). Con un retraso de 4 meses necesita '+usd(cap(SC[1].s))+' y con la mitad de las familias, '+usd(cap(SC[2].s))+'. La ronda ilustrativa de $35,000 deja margen sobre esas cifras.';
 $('#cap-tbl').innerHTML='<thead><tr><th>Escenario</th><th class="n">Caja mínima</th><th class="n">Mes</th><th class="n">Caja al mes 36</th><th class="n">Capital con colchón</th></tr></thead><tbody>'+SC.map(function(x){return '<tr><td><b>'+x.n+'</b><br><span class="note">'+x.d+'</span></td><td class="n neg">'+usd(x.s.mn)+'</td><td class="n">'+x.s.mm+'</td><td class="n '+(x.s.end>=0?'pos':'neg')+'">'+usd(x.s.end)+'</td><td class="n"><b>'+usd(cap(x.s))+'</b></td></tr>'}).join('')+'</tbody>';
 var mix=CATS.map(function(c){return c[1][0]/COST[0]}),RAISE=35000,amts=mix.map(function(m){return Math.round(RAISE*m/100)*100});
 amts[amts.length-1]=RAISE-sum(amts.slice(0,-1));
 $('#use-tbl').innerHTML='<thead><tr><th>Rubro</th><th class="n">Parte</th><th class="n">Monto</th></tr></thead><tbody>'+CATS.map(function(c,i){return '<tr><td>'+c[0]+'</td><td class="n">'+Math.round(mix[i]*100)+'%</td><td class="n">'+usd(amts[i])+'</td></tr>'}).join('')+'<tr class="tot"><td>Total</td><td class="n">100%</td><td class="n">'+usd(RAISE)+'</td></tr></tbody>';
 
 function cash(){
- var W=660,H=320,L=64,R=16,T=14,B=34,mn=-80000,mx=160000;
+ var W=660,H=320,L=64,R=16,T=14,B=34,mn=-40000,mx=280000;
  var x=function(m){return L+(W-L-R)*m/36},y=function(v){return T+(H-T-B)*(1-(v-mn)/(mx-mn))},s='';
  for(var v=mn;v<=mx;v+=40000){var yy=y(v);s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+yy+'" y2="'+yy+'" stroke="var(--line)" stroke-width="'+(v===0?2:1)+'"/><text class="tx" x="'+(L-8)+'" y="'+(yy+4)+'" text-anchor="end">'+(v===0?'$0':(v<0?'−':'')+'$'+Math.abs(v/1000)+' mil')+'</text>'}
  [[0,'Mes 0'],[12,'Año 1'],[24,'Año 2'],[36,'Año 3']].forEach(function(t){s+='<text class="tx" x="'+x(t[0])+'" y="'+(H-10)+'" text-anchor="'+(t[0]===0?'start':t[0]===36?'end':'middle')+'">'+t[1]+'</text>'});
@@ -278,7 +276,7 @@ function cash(){
   var d=sc.s.rows.map(function(v,m){return(m?'L':'M')+x(m).toFixed(1)+' '+y(v).toFixed(1)}).join('');
   s+='<path d="'+d+'" fill="none" stroke="var('+sc.c+')" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
   var e=sc.s.end;s+='<text class="lb" x="'+(x(36)-6)+'" y="'+(y(e)+(e>0?-9:16))+'" text-anchor="end" fill="var('+sc.c+')" style="fill:var('+sc.c+')">'+usdS(e)+'</text>';
-  if(k>0){s+='<circle cx="'+x(sc.s.mm).toFixed(1)+'" cy="'+y(sc.s.mn).toFixed(1)+'" r="4.5" fill="var('+sc.c+')"/><text class="lb" x="'+(x(sc.s.mm)-9)+'" y="'+(y(sc.s.mn)+(k===1?18:20))+'" text-anchor="end" style="fill:var('+sc.c+')">mín. '+usd(sc.s.mn)+' (mes '+sc.s.mm+')</text>'}
+  if(k>0){s+='<circle cx="'+x(sc.s.mm).toFixed(1)+'" cy="'+y(sc.s.mn).toFixed(1)+'" r="4.5" fill="var('+sc.c+')"/><text class="lb" x="'+(x(sc.s.mm)-9)+'" y="'+(y(sc.s.mn)+(k===1?18:36))+'" text-anchor="end" style="fill:var('+sc.c+')">mín. '+usd(sc.s.mn)+' (mes '+sc.s.mm+')</text>'}
  });
  return '<svg class="chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Caja acumulada en 36 meses para tres escenarios">'+s+'</svg><div class="legend">'+SC.map(function(x){return '<span><i style="background:var('+x.c+')"></i>'+x.n+'</span>'}).join('')+'</div>';
 }
