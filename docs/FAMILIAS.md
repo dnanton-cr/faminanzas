@@ -73,6 +73,6 @@ presupuesto del mes y una minuta). Son unos 67 documentos, dentro de la cuota gr
 
 - Se pueden editar o borrar desde cada módulo. No hay un botón para quitarlos todos.
 - Los montos de contabilidad se guardan en USD a ₡510.
-- Las personas de ejemplo no quedan vinculadas a ninguna cuenta real.
+- Las personas de ejemplo no quedan vinculadas a ninguna cuenta real. Los presupuestos de demostración con `budget` y sus responsables ficticios tampoco se copian; se importan desde Proyectos con un miembro real.
 - Las familias que ya existían (incluida `nz`) no reciben ejemplos.
 - Si la carga falla a medias, la familia queda creada y la app lo avisa; no hay reintento automático.

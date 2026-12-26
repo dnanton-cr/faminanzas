@@ -253,6 +253,9 @@ h1{font:700 clamp(26px,4vw,34px)/1.1 var(--display);letter-spacing:-.02em;text-w
 
 <script src="js/access.js"></script>
 <script src="js/project-options.js"></script>
+<script src="js/project-budget.js"></script>
+<script src="js/project-budget-data.js"></script>
+<script src="js/project-budget-ui.js"></script>
 <script src="js/advisor.js"></script>
 <script src="js/resumen-export.js"></script>
 <script src="js/billing-core.js"></script>
@@ -271,18 +274,20 @@ var $=function(s){return document.querySelector(s)};
 var sum=function(a,f){f=f||function(x){return x};return a.reduce(function(s,x){return s+f(x)},0)};
 var esc=function(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
 
-var MEM={A:{n:'Andrea',r:'Mamá',c:'--c1'},L:{n:'Luis',r:'Papá',c:'--c3'},S:{n:'Sofía',r:'Hija',c:'--c2'},M:{n:'Mateo',r:'Hijo',c:'--c4'}};
+var MEM={A:{n:'Andrea',r:'Mamá',c:'--c1'},L:{n:'Luis',r:'Papá',c:'--c3'},S:{n:'Sofía',r:'Hija',c:'--c2'},M:{n:'Mateo',r:'Hijo',c:'--c4'},K:{n:'Matías',r:'Integrante',c:'--c5'}};
 var MEMBERS=[
  {uid:'member-a',n:'Andrea',email:'andrea@example.com',role:'admin',active:true},
  {uid:'member-l',n:'Luis',email:'luis@example.com',role:'admin',active:true},
  {uid:'member-s',n:'Sofía',email:'sofia@example.com',role:'reader',active:true},
- {uid:'member-m',n:'Mateo',email:'mateo@example.com',role:'reader',active:true}
+ {uid:'member-m',n:'Mateo',email:'mateo@example.com',role:'reader',active:true},
+ {uid:'member-matias',n:'Matías',email:'matias@example.com',role:'reader',active:true}
 ];
 var PEOPLE=[
  {id:'A',code:'A',n:'Andrea',r:'Mamá',memberUid:'member-a',kind:'member',email:'andrea@example.com'},
  {id:'L',code:'L',n:'Luis',r:'Papá',memberUid:'member-l',kind:'member',email:'luis@example.com'},
  {id:'S',code:'S',n:'Sofía',r:'Hija',memberUid:'member-s',kind:'member',email:'sofia@example.com'},
  {id:'M',code:'M',n:'Mateo',r:'Hijo',memberUid:'member-m',kind:'member',email:'mateo@example.com'},
+ {id:'K',code:'K',n:'Matías',r:'Integrante',memberUid:'member-matias',kind:'member',email:'matias@example.com'},
  {id:'X',code:'X',n:'Marcela Quirós',r:'Contadora externa',kind:'external',email:'marcela@example.com',phone:'8888-0000',location:'San José',contact:'Oficina central'}
 ];
 var S={cur:'CRC',txf:'all',crmf:'Todos'};
@@ -344,6 +349,10 @@ var PROJ=[
  {n:'Paneles solares de la casa',t:'Ahorro de energía',inv:5400000,ing:1150000,v0:5400000,v1:5000000,st:'Operando',team:['L','M'],owner:'L',pending:0,saveTarget:1200000,monthlyIncome:0,incomeMonths:12,next:'Revisión anual de garantía (14 mar)'},
  {n:'Lote en Guanacaste',t:'Inversión',inv:22000000,ing:0,v0:22000000,v1:31000000,st:'Por vender',team:['L','A'],owner:'L',pending:0,monthlyIncome:0,incomeMonths:12,next:'Llamada de precio con la inmobiliaria (22 dic)'}
 ];
+if(window.FaminanzasProjectBudget&&window.FaminanzasProjectExamples&&window.FaminanzasProjectExamples.koblenz){
+ var koblenzExample=window.FaminanzasProjectExamples.koblenz;
+ PROJ.push(window.FaminanzasProjectBudget.toProjectRecord(window.FaminanzasProjectBudget.normalize(koblenzExample.source),koblenzExample));
+}
 var CRM=[
  {n:'Karla Jiménez',rel:'Inquilina del cuarto',tipo:'Inquilinos',proj:'Cuarto independiente',etapa:'Activa',next:'Renovación de contrato',date:'15 ene',who:'L',email:'karla@example.com',phone:'8877-6655',location:'San José',memorableDates:'2027-02-14 · Aniversario de contrato'},
  {n:'Pedro Alvarado',rel:'Cliente de eventos',tipo:'Clientes',proj:'Pastelería',etapa:'Cotización enviada',next:'Llamar para confirmar el pedido',date:'18 dic',who:'A'},
@@ -470,7 +479,9 @@ var goalProjectId=function(g){
  return direct?projectKey(direct):String(raw);
 };
 var goalsForProject=function(p){var id=projectKey(p);return GOALS.filter(function(g){return goalProjectId(g)===id})};
+var isBudgetProject=function(p){return !!(window.FaminanzasProjectBudget&&window.FaminanzasProjectBudget.isBudgetProject(p))};
 var projectFinancials=function(p){
+ if(isBudgetProject(p))return {investment:0,income:0,current:0,pendingBase:0,pendingGoals:0,pending:0,monthlyBase:0,incomeFromGoals:0,monthlyIncome:0,months:0,savingsTarget:0,result:0,expectedSavings:0,projectedIncome:0,totalExpected:0,budget:true};
  var P=projectApi(),linked=goalsForProject(p);if(P&&P.projectFinancials)return P.projectFinancials(p,linked);
  var number=function(v){return Number(v)||0},inv=number(valueOf(p,['inv','inversion','investment'],0)),ing=number(valueOf(p,['ing','ingresos','income'],0)),v1=number(valueOf(p,['v1','valorActual','currentValue'],0)),pendingBase=number(valueOf(p,['pending','gastosPendientes','pendingExpenses'],0)),monthlyBase=number(valueOf(p,['monthlyIncome','ingresoMensual','incomeMonthly'],0));
  var pendingGoals=sum(linked.filter(function(g){return goalKind(g)==='expense'}),function(g){return P&&P.goalExpenseOf?P.goalExpenseOf(g):Math.max(0,number(valueOf(g,['target','meta'],0))-number(valueOf(g,['cur','actual'],0)))}),incomeFromGoals=sum(linked.filter(function(g){return goalKind(g)==='income'}),function(g){var pace=valueOf(g,['pace'],null);return P&&P.goalIncomeOf?P.goalIncomeOf(g):(number(pace)!==0?number(pace):number(valueOf(g,['cur','actual','montoMensual','monthlyIncome'],0)))}),pending=pendingBase+pendingGoals,monthly=monthlyBase+incomeFromGoals,months=Math.max(0,number(valueOf(p,['incomeMonths','mesesIngreso'],12))),target=number(valueOf(p,['saveTarget','ahorroEsperado','expectedSavings'],0)),result=ing+v1-inv-pending,expected=target>0?target:result,projected=monthly*months;
@@ -509,6 +520,7 @@ var cv=function(n){return S.cur==='CRC'?n:n/currentRate()};
 var money=function(n){var v=Math.round(cv(n));return(v<0?'−':'')+sym()+nf.format(Math.abs(v))};
 var moneyC=function(n){var v=cv(n),a=Math.abs(v),s=v<0?'−':'';if(a>=1e6)return s+sym()+nf1.format(a/1e6)+' M';if(a>=1e3)return s+sym()+nf.format(Math.round(a/1e3))+' mil';return s+sym()+nf.format(Math.round(a))};
 var nf2=new Intl.NumberFormat('es-CR',{maximumFractionDigits:2});
+var nfBudget=new Intl.NumberFormat('es-CR',{minimumFractionDigits:2,maximumFractionDigits:2});
 var moneyOriginal=function(n,currency){var c=currencyOf(currency),v=Number(n)||0;return(v<0?'−':'')+(c==='USD'?'US$':'₡')+nf2.format(Math.abs(v))};
 var moneyItem=function(n,currency){var original=moneyOriginal(n,currency);return currencyOf(currency)===S.cur?original:original+' <small>≈ '+money(toCRC(n,currency))+'</small>'};
 var pc=function(x,d){return new Intl.NumberFormat('es-CR',{maximumFractionDigits:d==null?1:d}).format(x*100)+'%'};
@@ -600,6 +612,15 @@ var personInfo=function(k){
  if(found){
   var legacy=Object.prototype.hasOwnProperty.call(MEM,key)?MEM[key]:(Object.prototype.hasOwnProperty.call(MEM,String(found.code||found.id||''))?MEM[String(found.code||found.id||'')]:null);
   return {key:P?P.personKey(found):String(found.code||found.id||key),n:P?P.personName(found):nameOf(found),r:P?P.personRole(found):(found.r||''),c:legacy?legacy.c:'--c5',memberUid:P?P.personMemberUid(found):valueOf(found,['memberUid','memberId','uid'],''),kind:P?P.personKind(found):valueOf(found,['kind','tipo','type'],''),email:P?P.memberEmail(found):valueOf(found,['email','correo','mail'],''),phone:valueOf(found,['phone','telefono','telephone'],''),location:valueOf(found,['location','ubicacion','address','direccion'],'')};
+ }
+ var members=memberItems(),memberFound=null,memberKeyValue='';
+ for(var j=0;j<members.length;j++){
+  var member=members[j],mk=P?P.memberKey(member):String(member.uid||member.id||''),mn=P?P.memberName(member):nameOf(member);
+  if(mk===key||mn===key||String(member.id||'')===key||String(member.uid||'')===key){memberFound=member;memberKeyValue=mk;break}
+ }
+ if(memberFound){
+  var memberCode=memberKeyValue||key,legacyMember=Object.prototype.hasOwnProperty.call(MEM,memberCode)?MEM[memberCode]:(Object.prototype.hasOwnProperty.call(MEM,key)?MEM[key]:null);
+  return {key:key,n:P?P.memberName(memberFound):nameOf(memberFound),r:P?P.memberRole(memberFound):(memberFound.role||memberFound.rol||''),c:legacyMember?legacyMember.c:'--c5',memberUid:memberKeyValue||key,kind:'member',email:P?P.memberEmail(memberFound):valueOf(memberFound,['email','correo','mail'],''),phone:'',location:''};
  }
  var m=Object.prototype.hasOwnProperty.call(MEM,key)?MEM[key]:{n:key||'?',r:'',c:'--c5'};
  return {key:key,n:m.n,r:m.r,c:m.c,memberUid:'',kind:'',email:'',phone:'',location:''};
@@ -700,7 +721,7 @@ function vTableroDemo(){
   '<div class="row"><div>Seguimiento a Pedro Alvarado<small>Cotización enviada · llamar el 18 dic</small></div>'+chip('Cliente','brand')+'</div>'+
   '<div class="row"><div>Pagar la tarjeta de crédito<small>Vence el 24 dic · '+money(380000)+'</small></div>'+chip('Tarea','')+'</div></div></div></section>'+
  '<section class="sec"><h2>Objetivos en curso</h2><div class="grid three">'+goals+'</div></section>'+
- '<section class="sec"><h2>Rentabilidad de los proyectos</h2><div class="card"><div class="list">'+PROJ.map(function(p){var r=projR(p);return '<div class="row"><div>'+p.n+'<small>'+p.t+' · '+p.st+'</small></div><span class="n '+(r>=0?'pos':'neg')+'">'+spc(r)+'</span></div>'}).join('')+'</div><p class="note">Ingreso mensual generado por proyectos e inversiones: '+moneyC(projectedIncome)+' · Ahorro esperado total: '+moneyC(projectedSavings)+'.</p></div></section>';
+ '<section class="sec"><h2>Rentabilidad de los proyectos</h2><div class="card"><div class="list">'+PROJ.map(function(p){var r=projR(p);return '<div class="row"><div>'+esc(nameOf(p))+'<small>'+esc(valueOf(p,['t','tipo','type'],''))+' · '+esc(valueOf(p,['st','estado','status'],''))+'</small></div>'+(isBudgetProject(p)?chip('Presupuesto','brand'):'<span class="n '+(r>=0?'pos':'neg')+'">'+spc(r)+'</span>')+'</div>'}).join('')+'</div><p class="note">Ingreso mensual generado por proyectos e inversiones: '+moneyC(projectedIncome)+' · Ahorro esperado total: '+moneyC(projectedSavings)+'.</p></div></section>';
 }
 function vObjetivos(){
  var mk=function(h){return GOALS.filter(function(g){return g.h===h}).map(function(g){return '<div class="card">'+goalCard(g,true)+'</div>'}).join('')};
@@ -816,12 +837,34 @@ function vPersonas(){
   '<p class="note">Las personas pueden ser miembros vinculados o externos. Los datos de contacto permiten asignar responsabilidades sin restringir el catálogo a los usuarios de la aplicación.</p>'+
   (directoryError?'<p class="note">No se pudo cargar el directorio de miembros; las personas existentes y las tareas siguen disponibles.</p>':'<p class="note">Los códigos heredados se conservan; las personas nuevas usan su identificador estable.</p>');
 }
-function projR(p){var inv=Number(p.inv)||0;return inv?((Number(p.ing)||0)+(Number(p.v1)||0)-inv)/inv:0}
+var budgetMoney=function(n,currency){
+ var c=String(currency||'EUR').toUpperCase(),symbol=c==='EUR'?'€':c==='USD'?'US$':'₡',value=Number(n)||0;
+ return (value<0?'−':'')+symbol+nfBudget.format(Math.abs(value));
+};
+var budgetProjectCard=function(p){
+ var B=window.FaminanzasProjectBudget,budget=B.budgetOf(p),year=budget.anioInicio,yearTotal=B.totalsForYear(budget,year),career=B.careerTotals(budget),months=B.monthlyProjection(budget,year),P=projectApi();
+ var ownerValue=valueOf(p,['owner','responsable','ownerId','responsableId'],'')||valueOf(p,['ownerMemberUid','responsableUid'],''),owner=personInfo(ownerValue),team=Array.isArray(p.team)?p.team:String(p.team||'').split(',').map(function(x){return x.trim()}).filter(Boolean);
+ var rows=months.map(function(m){return '<tr><td>'+esc(m.mes)+'</td><td class="n">'+budgetMoney(m.ingresos,budget.moneda)+'</td><td class="n">'+budgetMoney(m.gastos,budget.moneda)+'</td><td class="n">'+(m.reembolsables?budgetMoney(m.reembolsables,budget.moneda):'—')+'</td><td class="n">'+budgetMoney(m.costoNeto,budget.moneda)+'</td><td class="n '+(m.balance<0?'neg':'pos')+'">'+budgetMoney(m.balance,budget.moneda)+'</td></tr>'}).join('');
+ var categories=budget.categoriasMensuales.map(function(c){return esc(c.nombre)+(c.obligatorio===false?' (opcional)':'')+' · '+budgetMoney(c.monto,budget.moneda)+'/mes'}).join('<br>');
+ var scenario=career.escenario>0?'<div class="note" style="margin-top:8px"><b>Escenario opcional del semestre 5:</b> '+budgetMoney(career.escenario,budget.moneda)+' adicionales; con ese escenario el total de la carrera sería '+budgetMoney(career.conEscenario,budget.moneda)+' bruto / '+budgetMoney(career.costoNetoConEscenario,budget.moneda)+' neto. No se incluye en la proyección base porque el archivo indica que no lo financia la familia.</div>':'';
+ var edit=P&&P.canEdit('proyectos')?'<div class="stack" style="margin-top:8px"><button type="button" class="btn sm" data-project-action="edit" data-section="proyectos" data-id="'+esc(projectKey(p))+'">Editar datos del proyecto</button></div>':'';
+ return '<article class="card ct pj" data-budget-project="'+esc(projectKey(p))+'"><div class="gh"><div><h3>'+esc(nameOf(p))+'</h3><span class="note">'+esc(valueOf(p,['t','tipo','type'],'Educación'))+' · '+esc(budget.moneda)+'</span></div>'+chip(valueOf(p,['st','estado','status'],'Planificado'),'brand')+'</div>'+
+  '<p class="note">Inicio: '+esc(year)+' · Duración: '+esc(budget.duracionMeses)+' meses. Importes conservados en '+esc(budget.moneda)+'; la proyección contable usa la tasa familiar.</p>'+
+  '<div class="met"><span>2027 bruto<b>'+budgetMoney(yearTotal.gastos,budget.moneda)+'</b></span><span>2027 neto<b>'+budgetMoney(yearTotal.costoNeto,budget.moneda)+'</b></span><span>Carrera bruto<b>'+budgetMoney(career.gastos,budget.moneda)+'</b></span><span>Carrera neto<b>'+budgetMoney(career.costoNeto,budget.moneda)+'</b></span></div>'+
+  '<p class="note">El neto excluye los reembolsos de '+budgetMoney(yearTotal.reembolsables,budget.moneda)+' en 2027. Detalle de categorías:<br>'+categories+'</p>'+scenario+
+  '<div class="scroll" style="margin-top:8px"><table class="tbl"><thead><tr><th>Mes</th><th class="n">Ingresos</th><th class="n">Gastos</th><th class="n">Reembolsos</th><th class="n">Costo neto</th><th class="n">Balance</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+  '<div class="gf">'+avs(team)+(ownerValue?av(owner.key):'')+'<span>'+(ownerValue?'Responsable: '+esc(owner.n)+' · ':'')+'Siguiente: '+esc(valueOf(p,['next','proximoPaso'],'Revisar presupuesto'))+'</span></div>'+edit+
+  (realProjects()?'<p class="note"><a href="#contabilidad">Abrir la proyección anual de Contabilidad</a>; los ingresos y gastos de este presupuesto se agregan por mes.</p>':'<p class="note">En una familia real, estos movimientos se agregan automáticamente a la proyección anual de Contabilidad.</p>')+'</article>';
+};
+function projR(p){if(isBudgetProject(p))return null;var inv=Number(p.inv)||0;return inv?((Number(p.ing)||0)+(Number(p.v1)||0)-inv)/inv:0}
+function averageProjectReturn(){var list=PROJ.filter(function(p){return !isBudgetProject(p)});return list.length?sum(list,projR)/list.length:null}
 function vProy(){
- var tools='<div class="stack">'+projectManager('proyectos','Editar proyectos')+'</div>'+projectReadonlyNote();
+ var budgetTools=window.FaminanzasProjectBudgetUI?window.FaminanzasProjectBudgetUI.tools():'';
+ var tools='<div class="stack">'+projectManager('proyectos','Editar proyectos')+budgetTools+'</div>'+projectReadonlyNote();
  if(!PROJ.length)return tools+projectEmpty(realProjects()?'No hay proyectos registrados en la familia.':'Agrega el primer proyecto desde “Editar proyectos”.');
  var P=projectApi();
  return tools+'<section class="cards-c">'+PROJ.map(function(p){
+  if(isBudgetProject(p))return budgetProjectCard(p);
   var r=projR(p),inv=Number(p.inv)||0,pb=inv?(Number(p.ing)||0)/inv:0,f=projectFinancials(p),linked=goalsForProject(p),ownerValue=valueOf(p,['owner','responsable','ownerId','responsableId'],''),owner=personInfo(ownerValue);
   var goalRows=linked.map(function(g){return '<div class="row"><span>'+esc(g.n)+'<small>'+esc(goalKindLabel(g))+' · '+moneyC(gcur(g))+' de '+moneyC(g.target)+'</small></span>'+chip(gstat(g)[0],gstat(g)[1])+'</div>'}).join('');
   return '<article class="card ct pj"><div class="gh"><div><h3>'+esc(p.n)+'</h3><span class="note">'+esc(p.t)+'</span></div>'+chip(p.st,p.st==='Operando'?'good':'brand')+'</div>'+
@@ -1019,8 +1062,8 @@ function exportContext(){
   accounting={budgetTotal:sum(Object.keys(BUD).map(function(key){return BUD[key]})),categories:names.map(function(name){return{name:name,amount:spent[name]||0,budget:BUD[name]!=null?BUD[name]:null}}),months:[{period:period,income:I,expenses:E,balance:balance}]};
   metrics={income:I,expenses:E,balance:balance,savingsRate:I?balance/I:null,assets:totalA(),liabilities:totalL(),netWorth:nw(),investmentValue:invVal(),monthlyProjectIncome:projectedFamilyIncome(),expectedSavings:projectedFamilySavings()};
  }else{
-  var D=FMConta.C.D,Core=FMConta.Core,r=Core.resumenMes(D,period,window.PlanCore),convert=function(value){return(Number(value)||0)*rate},budget=r.presupuesto&&r.presupuesto.por_categoria?r.presupuesto.por_categoria:{},names=unique(Object.keys(r.porCat).concat(Object.keys(budget)));
-  accounting={budgetTotal:r.presupuesto&&r.presupuesto.total!=null?convert(r.presupuesto.total):null,categories:names.map(function(name){return{name:name,amount:convert(r.porCat[name]||0),budget:budget[name]!=null?convert(budget[name]):null}}),months:Core.mesesConGasto(D).slice(-6).map(function(month){var rm=Core.resumenMes(D,month,window.PlanCore);return{period:month,income:convert(rm.ingreso),expenses:convert(rm.gasto),balance:convert(rm.balance)}})};
+  var D=FMConta.C.D,Core=FMConta.Core,r=Core.resumenMes(D,period,window.PlanCore,P?P.items('proyectos'):[]),convert=function(value){return(Number(value)||0)*rate},budget=r.presupuesto&&r.presupuesto.por_categoria?r.presupuesto.por_categoria:{},names=unique(Object.keys(r.porCat).concat(Object.keys(budget)));
+  accounting={budgetTotal:r.presupuesto&&r.presupuesto.total!=null?convert(r.presupuesto.total):null,categories:names.map(function(name){return{name:name,amount:convert(r.porCat[name]||0),budget:budget[name]!=null?convert(budget[name]):null}}),months:Core.mesesConGasto(D).slice(-6).map(function(month){var rm=Core.resumenMes(D,month,window.PlanCore,P?P.items('proyectos'):[]);return{period:month,income:convert(rm.ingreso),expenses:convert(rm.gasto),balance:convert(rm.balance)}})};
   metrics={income:convert(r.ingreso),expenses:convert(r.gasto),balance:convert(r.balance),savingsRate:r.hayIngreso?r.balance/r.ingreso:null,assets:totalA(),liabilities:totalL(),netWorth:nw(),investmentValue:invVal(),monthlyProjectIncome:projectedFamilyIncome(),expectedSavings:projectedFamilySavings()};
  }
  return{familyId:demo?'demo':user.familyId,familyName:demo?'Familia Rojas Mora':(user.familyName||'Familia '+user.familyId),mode:demo?'demo':'real',generatedAt:new Date().toISOString(),period:period,exchangeRate:rate,metrics:metrics,accounting:accounting,collections:{goals:GOALS,projects:PROJ,tasks:TASKS,investments:INV,assets:ASSETS,liabilities:LIAB,people:peopleItems()},projectsApi:P,helpers:{goalCurrent:gcur,goalProgress:gpct,goalNeed:gneed,goalStatus:gstat,goalKind:goalKind,goalMonthlyExpected:goalMonthlyExpected,projectKey:projectKey,projectFinancials:projectFinancials,personName:function(key){return personInfo(key).n}}};
@@ -1046,7 +1089,7 @@ function report(){
  if(!Access.isDemo(window.faminanzasUser)){toast('El informe real se consulta desde Contabilidad');return}
  var I=inc(),E=exp(),al=alerts();
  openModal('<button class="btn sm x" data-a="close">Cerrar</button><div><p class="eyebrow">Familia Rojas Mora</p><h2 id="mt">Informe de diciembre 2026</h2><p class="note">Vista previa, al día 16 del mes.</p></div>'+
- '<div class="list"><div class="row"><span>Ingresos</span><span class="n">'+money(I)+'</span></div><div class="row"><span>Gastos</span><span class="n">'+money(E)+'</span></div><div class="row"><span>Ahorro</span><span class="n pos">'+money(I-E)+' ('+pc((I-E)/I,0)+')</span></div><div class="row"><span>Patrimonio neto</span><span class="n">'+money(nw())+'</span></div><div class="row"><span>Rentabilidad promedio de los proyectos</span><span class="n">'+spc(sum(PROJ,projR)/PROJ.length)+'</span></div></div>'+
+ '<div class="list"><div class="row"><span>Ingresos</span><span class="n">'+money(I)+'</span></div><div class="row"><span>Gastos</span><span class="n">'+money(E)+'</span></div><div class="row"><span>Ahorro</span><span class="n pos">'+money(I-E)+' ('+pc((I-E)/I,0)+')</span></div><div class="row"><span>Patrimonio neto</span><span class="n">'+money(nw())+'</span></div><div class="row"><span>Rentabilidad promedio de los proyectos</span><span class="n">'+(averageProjectReturn()==null?'—':spc(averageProjectReturn()))+'</span></div></div>'+
  '<p><b>Para conversar en familia:</b> '+(al.length?'revisar el presupuesto de '+al.map(function(a){return a.cat.toLowerCase()}).join(' y ')+'; ':'')+'decidir si se acelera el pago del préstamo del vehículo; y confirmar el precio mínimo para el lote.</p>'+
  '<div class="stack"><button type="button" class="btn primary" data-a="export-summary">Generar resumen exportable</button><span class="note">Descarga JSON y Markdown. La exportación a PDF queda para una etapa posterior.</span></div>');
 }

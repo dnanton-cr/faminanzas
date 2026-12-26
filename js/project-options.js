@@ -343,6 +343,15 @@
       seen.add(value);
       options.push({ value, label: personName(person) + (role ? " · " + role : "") });
     });
+    if (field.memberOptions) {
+      const linked = new Set(items("personas").map(personMemberUid).filter(Boolean));
+      memberItems().forEach(member => {
+        const value = memberKey(member);
+        if (!value || seen.has(value) || linked.has(value) || member.active === false) return;
+        seen.add(value);
+        options.push({ value, label: memberName(member) + " · miembro de la familia" });
+      });
+    }
     current.forEach(value => {
       const key = String(value == null ? "" : value).trim();
       if (key && !seen.has(key)) {
@@ -389,6 +398,11 @@
   // Los campos financieros son opcionales. Los objetivos vinculados de gasto e
   // ingreso se suman a los campos base del proyecto, sin duplicar sus importes.
   function projectFinancials(project, goals) {
+    if (project && (project.budget || (project.categoriasMensuales && project.pagosSemestrales))) {
+      return { investment: 0, income: 0, current: 0, pendingBase: 0, pendingGoals: 0, pending: 0,
+        monthlyBase: 0, incomeFromGoals: 0, monthlyIncome: 0, months: 0, savingsTarget: 0,
+        result: 0, expectedSavings: 0, projectedIncome: 0, totalExpected: 0, budget: true };
+    }
     const linked = Array.isArray(goals) ? goals : [];
     const investment = numberOf(firstValue(project, ["inv", "inversion", "investment", "invest"], 0));
     const income = numberOf(firstValue(project, ["ing", "ingresos", "income", "incomeAccumulated"], 0));
@@ -489,7 +503,7 @@
       { key: "v0", label: "Valor original (CRC)", type: "number", default: 0 },
       { key: "v1", label: "Valor actual (CRC)", type: "number", default: 0 },
       { key: "st", label: "Estado", type: "text" },
-      { key: "owner", aliases: ["responsable", "ownerId", "responsableId"], label: "Responsable", type: "person" },
+      { key: "owner", aliases: ["responsable", "ownerId", "responsableId"], label: "Responsable", type: "person", memberOptions: true },
       { key: "team", label: "Integrantes", type: "people", default: [] },
       { key: "pending", aliases: ["gastosPendientes", "pendingExpenses"], label: "Otros gastos por realizar (CRC)", type: "number", default: 0 },
       { key: "saveTarget", aliases: ["ahorroEsperado", "expectedSavings"], label: "Ahorro esperado (CRC, opcional)", type: "number", default: 0 },
@@ -1048,6 +1062,15 @@
       const responsible = value.who || value.responsable || value.owner || "";
       if (!value.who && responsible) value.who = responsible;
       value.memberUid = memberUidForAssignment(responsible, value.memberUid);
+    }
+    if (section === "proyectos") {
+      const owner = String(value.owner || value.responsable || value.ownerId || value.responsableId || "");
+      const person = items("personas").find(entry =>
+        personKey(entry) === owner || personName(entry) === owner || String(entry.id || "") === owner
+      );
+      const linkedUid = person ? personMemberUid(person) : "";
+      const isMember = memberItems().some(member => memberKey(member) === owner);
+      value.ownerMemberUid = linkedUid || (isMember ? owner : "");
     }
     return value;
   }

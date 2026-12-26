@@ -11,8 +11,11 @@
   // Devuelve la lista [colección, id, documento] a escribir.
   function documents(data, user, today, serverTime) {
     const out = [];
+    const demoBudgetOwners = new Set((data.PROJ || []).filter(project => project && project.budget).map(project => project.ownerMemberUid).filter(Boolean));
     Object.keys(SECTIONS).forEach(collection => {
       (data[SECTIONS[collection]] || []).forEach((item, i) => {
+        if (collection === "proyectos" && item.budget) return;
+        if (collection === "personas" && demoBudgetOwners.has(item.memberUid)) return;
         const doc = Object.assign({}, item);
         delete doc.id;
         // Las cuentas y contactos de la maqueta son ficticios: no se copian como integrantes reales.
