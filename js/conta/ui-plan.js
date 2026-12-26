@@ -128,14 +128,28 @@
   }
   function proyectosHtml(C, F) {
     const P = C.planUI, W = P.work, cats = Core.listaCategorias(C.D);
-    const filas = W.proyectos.map((p, i) => '<tr data-i="' + i + '"><td><input class="cx-in" data-cc="plan-proy" data-i="' + i + '" data-f="nombre" value="' + esc(p.nombre) + '" maxlength="60" aria-label="Nombre"></td>'
+    const imported = PC.proyectosDelPlan({ categorias: {}, proyectos: [] }, budgetProjects(), budgetOptions(C)).filter(p => p.importado);
+    const importedProjectIds = new Set(imported.map(p => p.proyectoId));
+    const manualFilas = W.proyectos.map((p, i) => ({ p, i })).filter(({ p }) => !importedProjectIds.has(p.proyectoId)).map(({ p, i }) => '<tr data-i="' + i + '"><td><input class="cx-in" data-cc="plan-proy" data-i="' + i + '" data-f="nombre" value="' + esc(p.nombre) + '" maxlength="60" aria-label="Nombre"></td>'
       + '<td><select class="cx-in" data-cc="plan-proy" data-i="' + i + '" data-f="categoria">' + [...new Set([...cats, p.categoria])].map(c => '<option' + (c === p.categoria ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></td>'
       + '<td><select class="cx-in" data-cc="plan-proy" data-i="' + i + '" data-f="frecuencia">' + Object.keys(PC.FRECUENCIAS).map(f => '<option' + (f === p.frecuencia ? ' selected' : '') + '>' + f + '</option>').join('') + '</select></td>'
       + '<td><select class="cx-in" data-cc="plan-proy" data-i="' + i + '" data-f="mes">' + MES.map((m, k) => '<option value="' + (k + 1) + '"' + ((k + 1) === Number(p.mes) ? ' selected' : '') + '>' + m + '</option>').join('') + '</select></td>'
       + '<td><input type="number" min="0" step="any" class="cx-in cx-num" data-cc="plan-proy" data-i="' + i + '" data-f="monto" value="' + inp(F, p.monto || 0) + '" aria-label="Monto"></td>'
       + '<td class="n" data-tot>' + F.m(PC.totalProyecto(p)) + '</td><td><button class="btn sm" data-c="plan-borrar" data-i="' + i + '" aria-label="Quitar">✕</button></td></tr>').join('');
-    return '<div class="scroll"><table class="tbl"><thead><tr><th>Nombre</th><th>Categoría</th><th>Frecuencia</th><th>Mes</th><th class="n">Monto (' + F.sym + ')</th><th class="n">Total año</th><th></th></tr></thead><tbody>'
-      + (filas || '<tr><td colspan="7" class="note">Sin proyectos. Agrega seguros, matrícula, vacaciones y otros gastos que no son de todos los meses.</td></tr>') + '</tbody></table></div><div class="stack" style="margin-top:10px"><button class="btn" data-c="plan-agregar">+ Agregar proyecto</button></div>';
+    const importedFilas = imported.map(p => {
+      const months = Array.isArray(p.mesesPago) && p.mesesPago.length ? p.mesesPago : [Number(p.mes) || 1];
+      const monthLabel = months.length === 12 ? 'Todos los meses' : months.map(month => MES[month - 1]).join(', ');
+      const kindLabel = p.tipo === 'income' ? 'Ingreso importado' : 'Gasto importado';
+      return '<tr data-imported-project="' + esc(p.proyectoId) + '"><td>' + esc(p.nombre) + '<br><span class="note">' + kindLabel + ' · solo lectura</span></td>'
+        + '<td>' + esc(p.categoria) + '</td><td>' + esc(p.frecuencia) + '</td><td>' + esc(monthLabel) + '</td>'
+        + '<td class="n">' + F.m(p.monto) + '</td><td class="n">' + F.m(PC.totalProyecto(p)) + '</td>'
+        + '<td><a class="btn sm" href="#proyectos">Gestionar</a></td></tr>';
+    }).join('');
+    const blocks = (importedFilas ? '<tr><td colspan="7"><b>Presupuestos importados</b></td></tr>' + importedFilas : '')
+      + (manualFilas ? (importedFilas ? '<tr><td colspan="7"><b>Gastos manuales del plan</b></td></tr>' : '') + manualFilas : '');
+    const note = importedFilas ? '<p class="note">Estas partidas se calculan desde el presupuesto guardado en Proyectos. Edita o reimporta el JSON allí; no dupliques los montos aquí.</p>' : '';
+    return note + '<div class="scroll"><table class="tbl"><thead><tr><th>Nombre</th><th>Categoría</th><th>Frecuencia</th><th>Mes</th><th class="n">Monto (' + F.sym + ')</th><th class="n">Total año</th><th></th></tr></thead><tbody>'
+      + (blocks || '<tr><td colspan="7" class="note">Sin proyectos. Agrega seguros, matrícula, vacaciones y otros gastos que no son de todos los meses.</td></tr>') + '</tbody></table></div><div class="stack" style="margin-top:10px"><button class="btn" data-c="plan-agregar">+ Agregar proyecto manual</button></div>';
   }
   function editor(C, F) {
     const P = estado(C), W = P.work, aviso = P.nuevo ? '<p class="demo">Borrador calculado con tu historial. Revísalo y presiona «Guardar presupuesto».</p>' : '';

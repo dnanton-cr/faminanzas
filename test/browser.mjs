@@ -261,6 +261,24 @@ try {
   ok(await lr.page.locator('[data-mt-act="new"]').count() === 0 && await lr.page.locator('#mt-vis').count() === 0, 'el lector no puede crear ni ve el interruptor');
   ok(lr.errores.length === 0, 'lector con reuniones sin errores ' + (lr.errores.length ? JSON.stringify(lr.errores) : ''));
   await lr.page.close();
+
+  console.log('PRESUPUESTO IMPORTADO');
+  const importedBudget = {
+    id: 'budget-demo', n: 'Proyecto importado de prueba', owner: 'K',
+    budget: { id: 'budget-demo', nombre: 'Proyecto importado de prueba', moneda: 'EUR', anioInicio: 2027, duracionMeses: 12,
+      categoriasMensuales: [{ id: 'alquiler', nombre: 'Alquiler', monto: 100, obligatorio: true }], pagosSemestrales: [],
+      pagosUnicosReembolsables: [], ingresos: [{ id: 'renta', nombre: 'Renta', monto: 50, recurrente: true, cantidad: 12, frecuencia: 'mensual', mesesPago: [], mes: 1, anio: 0 }], escenarioSemestre5: { items: [], total: 0 } }
+  };
+  const ib = await abrir(browser, 'admin', { extra: `window.__DB['families/nz/proyectos/budget-demo'] = ${JSON.stringify(importedBudget)};` });
+  await ib.page.waitForFunction(() => window.FaminanzasProjects?.status() === 'real' && window.FMConta?.C.estado === 'listo');
+  await ib.page.click('a[href="#contabilidad"]');
+  await ib.page.waitForSelector('.cx-tabs');
+  await ib.page.click('[data-c="tab"][data-v="plan"]');
+  ok(await ib.page.locator('#cx-plan-proys [data-imported-project="budget-demo"]').count() === 2, 'el editor muestra las partidas de gasto e ingreso importadas desde Proyectos');
+  const importedText = await ib.page.locator('#cx-plan-proys').innerText();
+  ok(importedText.includes('Alquiler') && importedText.includes('Gasto importado') && importedText.includes('Ingreso importado'), 'las partidas importadas muestran categoría, monto y tipo');
+  ok(ib.errores.length === 0, 'presupuesto importado sin errores JS ' + (ib.errores.length ? JSON.stringify(ib.errores) : ''));
+  await ib.page.close();
 } catch (e) { fallos++; console.error(e.message); }
 await browser.close(); server.close();
 process.exit(fallos ? 1 : 0);
