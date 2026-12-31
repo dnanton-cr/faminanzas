@@ -104,3 +104,53 @@ test('la importación exige un miembro activo y vincula ownerMemberUid', () => {
     else globalThis.FaminanzasProjects = previous;
   }
 });
+
+const colegio = { proyecto: 'Colegio (Ana)', persona: 'Ana', categoria: 'Educacion', moneda: 'CRC', anio_inicio: 2027, mes_inicio: 1, mes_fin: 11,
+  categorias_mensuales: [{ id: 'mensualidad', nombre: 'Mensualidad', monto_mensual: 510000, meses_activos: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }],
+  pagos_anuales_opcionales: [{ id: 'matricula', nombre: 'Matrícula', monto_referencia: 525000, mes_pago_historico: 12 }] };
+const ajustes = { tasa_usd_crc: 510, categorias: [{ nombre: 'Educación' }] };
+
+test('respeta meses_activos, deja fuera los opcionales y usa la categoría contable', () => {
+  const b = Budget.parseImport(colegio);
+  assert.equal(b.duracionMeses, 11);
+  assert.equal(Budget.totalsForYear(b, 2027).gastos, 5100000);
+  assert.equal(b.opcionalesExcluidos.length, 1);
+  const [entry] = Budget.entriesForProject(b, b.id, 2027, { rates: ajustes });
+  assert.equal(entry.categoria, 'Educación');
+  assert.equal(entry.mesesPago.length, 10);
+  assert.equal(entry.monto, 1000);
+  const plan = PlanCore.planMensual({ categorias: {}, proyectos: [] }, [Budget.toProjectRecord(b)], { budgetApi: Budget, rates: ajustes });
+  assert.equal(plan[0].proyectos, 0);
+  assert.equal(plan[1].porCategoria['Educación'], 1000);
+});
+
+test('pagos anuales, únicos, opcionales incluidos, mes de inicio y años posteriores', () => {
+  const b = Budget.parseImport({ proyecto: 'Curso', anio_inicio: 2028, mes_inicio: 3, duracion_meses: 12,
+    pagos_anuales: [{ nombre: 'Seguro', monto: 100, meses_pago_anual: [6] }], pagos_unicos: [{ nombre: 'Equipo', monto: 40 }],
+    pagos_anuales_opcionales: [{ nombre: 'Matrícula', monto_referencia: 7, mes_pago_historico: 12, incluir: true }] });
+  const months = Budget.monthlyProjection(b, 2028).map(m => m.gastos);
+  assert.deepEqual([months[2], months[5], months[11]], [40, 100, 7]);
+  assert.equal(Budget.totalsForYear(b, 2027).gastos, 0);
+  assert.equal(Budget.careerTotals(b).gastos, 147);
+});
+
+test('rechaza montos mal escritos, archivos vacíos y monedas desconocidas', () => {
+  const bad = monto => ({ proyecto: 'X', categorias_mensuales: [{ nombre: 'a', monto_mensual: monto }] });
+  assert.throws(() => Budget.parseImport(bad('562,576')), /sin comillas/);
+  assert.throws(() => Budget.parseImport(bad(-1)), /monto/);
+  assert.throws(() => Budget.parseImport({ proyecto: 'X' }), /no trae montos/);
+  assert.throws(() => Budget.parseImport(Object.assign(bad(1), { moneda: 'GBP' })), /CRC, USD o EUR/);
+  assert.equal(Budget.parseImport(example).moneda, 'EUR');
+  assert.ok(Budget.parseImport(Budget.template(2028)));
+});
+
+test('el estimado histórico promedia los meses base y se puede importar', () => {
+  const tx = [{ mes: '2026-10', categoria: 'Educación', descripcion: 'Colegio', monto_usd: 100 },
+    { mes: '2026-11', categoria: 'Educación', descripcion: 'Colegio', monto_usd: 200 },
+    { mes: '2026-11', categoria: 'Educación', descripcion: 'Curso', monto_usd: 999 },
+    { mes: '2026-11', categoria: 'Salud', descripcion: 'Colegio', monto_usd: 999 }];
+  const source = Budget.fromHistory(tx, { categoria: 'Educación', texto: 'colegio', meses: ['2026-10', '2026-11'], ajustePct: 10, anio: 2027, tasaUsdCrc: 500 });
+  assert.equal(source.categorias_mensuales[0].monto_mensual, 82500);
+  assert.equal(Budget.totalsForYear(Budget.parseImport(source), 2027).gastos, 990000);
+  assert.throws(() => Budget.fromHistory(tx, { categoria: 'Hogar', meses: ['2026-11'] }), /No hay gastos/);
+});

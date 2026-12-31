@@ -9,7 +9,7 @@
     const P = root.FaminanzasProjects;
     return P && P.items ? P.items('proyectos') : [];
   };
-  const budgetOptions = C => ({ rates: C && C.D ? C.D.ajustes : null });
+  const budgetOptions = C => ({ rates: C && C.D ? C.D.ajustes : null, categorias: C && C.D ? Core.listaCategorias(C.D) : [] });
   const planMonths = (C, plan) => PC.planMensual(plan, budgetProjects(), budgetOptions(C));
   const planTracking = (C, plan, tx, hasta) => PC.seguimiento(plan, tx, hasta, budgetProjects(), budgetOptions(C));
 
@@ -148,7 +148,9 @@
     const blocks = (importedFilas ? '<tr><td colspan="7"><b>Presupuestos importados</b></td></tr>' + importedFilas : '')
       + (manualFilas ? (importedFilas ? '<tr><td colspan="7"><b>Gastos manuales del plan</b></td></tr>' : '') + manualFilas : '');
     const note = importedFilas ? '<p class="note">Estas partidas se calculan desde el presupuesto guardado en Proyectos. Edita o reimporta el JSON allí; no dupliques los montos aquí.</p>' : '';
-    return note + '<div class="scroll"><table class="tbl"><thead><tr><th>Nombre</th><th>Categoría</th><th>Frecuencia</th><th>Mes</th><th class="n">Monto (' + F.sym + ')</th><th class="n">Total año</th><th></th></tr></thead><tbody>'
+    const doubled = [...new Set(imported.filter(p => p.tipo !== 'income' && Number(W.categorias[p.categoria]) > 0).map(p => p.categoria))];
+    const warning = doubled.length ? '<p class="note neg">Revisa un posible doble conteo: ' + doubled.map(c => esc(c) + ' (' + F.m(W.categorias[c]) + ' al mes)').join(', ') + ' está en proyectos importados y también en «Gastos de todos los meses».</p>' : '';
+    return note + warning + '<div class="scroll"><table class="tbl"><thead><tr><th>Nombre</th><th>Categoría</th><th>Frecuencia</th><th>Mes</th><th class="n">Monto (' + F.sym + ')</th><th class="n">Total año</th><th></th></tr></thead><tbody>'
       + (blocks || '<tr><td colspan="7" class="note">Sin proyectos. Agrega seguros, matrícula, vacaciones y otros gastos que no son de todos los meses.</td></tr>') + '</tbody></table></div><div class="stack" style="margin-top:10px"><button class="btn" data-c="plan-agregar">+ Agregar proyecto manual</button></div>';
   }
   function editor(C, F) {
@@ -157,8 +159,10 @@
       + '<label class="fld">Ajuste (%)<input type="number" step="1" data-cc="plan-ajuste" value="' + (Number(W.ajuste_pct) || 0) + '"></label>'
       + '<label class="fld">Ingreso mensual esperado (' + F.sym + ')<input type="number" min="0" step="any" data-cc="plan-ingreso" value="' + inp(F, W.ingreso_mensual || 0) + '"></label>'
       + '<button class="btn" data-c="plan-recalcular">Recalcular desde el historial</button></div><p class="note" style="margin-top:6px">' + esc(P.baseInfo || '') + '</p>';
-    const acc = '<div class="stack" style="margin-top:12px"><button class="btn primary" data-c="plan-guardar">Guardar presupuesto</button><button class="btn" data-c="plan-exportar">Exportar JSON</button><button class="btn" data-c="plan-importar-elegir">Importar proyectos</button><input id="cx-plan-imp" type="file" accept="application/json,.json" data-cc="plan-importar" hidden><span class="note" id="cx-plan-msg">' + (P.dirty ? 'Hay cambios sin guardar.' : '') + '</span></div>';
-    return aviso + M.card('Cómo se calcula', ctl + acc) + M.card('Proyectos y gastos poco frecuentes', '<div id="cx-plan-proys">' + proyectosHtml(C, F) + '</div>') + M.card('Gastos de todos los meses', '<div id="cx-plan-cats">' + categoriasHtml(C, F) + '</div>')
+    const acc = '<div class="stack" style="margin-top:12px"><button class="btn primary" data-c="plan-guardar">Guardar presupuesto</button><button class="btn" data-c="plan-exportar">Exportar JSON</button><button class="btn" data-c="plan-importar-elegir">Importar proyectos</button><input id="cx-plan-imp" type="file" accept="application/json,.json" data-cc="plan-importar" multiple hidden><span class="note" id="cx-plan-msg">' + (P.dirty ? 'Hay cambios sin guardar.' : '') + '</span></div>';
+    const hist = '<div class="txform" style="margin-top:12px"><label class="fld">Estimar un proyecto desde el historial<select id="cx-hist-cat">' + Core.listaCategorias(C.D).map(c => '<option>' + esc(c) + '</option>').join('') + '</select></label>'
+      + '<label class="fld">Solo si la descripción contiene (opcional)<input id="cx-hist-txt" maxlength="40" placeholder="Ej.: colegio"></label><button class="btn" data-c="plan-historial">Crear estimado</button></div><p class="note">Usa la base histórica y el ajuste de arriba. Puedes revisarlo o descargarlo antes de guardar.</p>';
+    return aviso + M.card('Cómo se calcula', ctl + acc + hist) + M.card('Proyectos y gastos poco frecuentes', '<div id="cx-plan-proys">' + proyectosHtml(C, F) + '</div>') + M.card('Gastos de todos los meses', '<div id="cx-plan-cats">' + categoriasHtml(C, F) + '</div>')
       + '<div id="cx-plan-sum">' + resumenHtml(C, F) + '</div><div id="cx-plan-res">' + reservasHtml(C, F) + '</div>';
   }
   function repintar(res) {
@@ -215,18 +219,34 @@
   };
   M.actions['plan-importar-elegir'] = () => { const i = document.getElementById('cx-plan-imp'); if (i) i.click(); };
   M.changes['plan-importar'] = async t => {
-    const f = t.files[0]; if (!f) return; const P = M.C.planUI;
+    const files = Array.from(t.files || []); t.value = ''; if (!files.length) return; const P = M.C.planUI;
     try {
-      const lista = JSON.parse(await f.text()).proyectos; if (!Array.isArray(lista)) throw new Error('falta la lista "proyectos"');
-      for (const x of lista) {
-        const p = { id: String(x.id || nuevoId()), nombre: String(x.nombre || 'Sin nombre'), categoria: String(x.categoria || 'Otros'), frecuencia: x.frecuencia in PC.FRECUENCIAS ? x.frecuencia : 'unica',
-          mes: Math.min(12, Math.max(1, Number(x.mes) || 1)), monto: Math.max(0, Number(x.monto) || 0), desde: Math.min(12, Math.max(1, Number(x.desde) || 1)), ahorrado: Math.max(0, Number(x.ahorrado) || 0),
-          cuotas: Object.fromEntries(Object.entries(x.cuotas || {}).filter(([m, v]) => m >= 1 && m <= 12 && v >= 0).map(([m, v]) => [m, Number(v)])) };
-        const k = P.work.proyectos.findIndex(q => q.id === p.id); if (k >= 0) P.work.proyectos[k] = p; else P.work.proyectos.push(p);
+      const presupuestos = []; let manuales = 0;
+      for (const f of files) {
+        let data;
+        try { data = JSON.parse(await f.text()); } catch (e) { throw new Error(f.name + ' no es un JSON válido'); }
+        const lista = data && data.proyectos;
+        // Lista {"proyectos": [...]} → gastos manuales del plan. Cualquier otro → presupuesto de proyecto (se guarda en Proyectos).
+        if (!Array.isArray(lista)) { presupuestos.push(f); continue; }
+        manuales++;
+        for (const x of lista) {
+          const p = { id: String(x.id || nuevoId()), nombre: String(x.nombre || 'Sin nombre'), categoria: String(x.categoria || 'Otros'), frecuencia: x.frecuencia in PC.FRECUENCIAS ? x.frecuencia : 'unica',
+            mes: Math.min(12, Math.max(1, Number(x.mes) || 1)), monto: Math.max(0, Number(x.monto) || 0), desde: Math.min(12, Math.max(1, Number(x.desde) || 1)), ahorrado: Math.max(0, Number(x.ahorrado) || 0),
+            cuotas: Object.fromEntries(Object.entries(x.cuotas || {}).filter(([m, v]) => m >= 1 && m <= 12 && v >= 0).map(([m, v]) => [m, Number(v)])) };
+          const k = P.work.proyectos.findIndex(q => q.id === p.id); if (k >= 0) P.work.proyectos[k] = p; else P.work.proyectos.push(p);
+        }
       }
-      cambio(); M.redraw();
+      if (manuales) { cambio(); M.redraw(); }
+      if (presupuestos.length) await root.FaminanzasProjectBudgetUI.readFiles(presupuestos);
     } catch (e) { M.msg('cx-plan-msg', 'No se pudo importar: ' + e.message, 'err'); }
-    t.value = '';
+  };
+  M.actions['plan-historial'] = () => {
+    const C = M.C, W = C.planUI.work;
+    try {
+      const source = root.FaminanzasProjectBudget.fromHistory(vivas(C.D), { categoria: document.getElementById('cx-hist-cat').value, texto: document.getElementById('cx-hist-txt').value,
+        meses: PC.mesesBase(vivas(C.D), W.metodo), ajustePct: W.ajuste_pct, anio: PC.ANIO, tasaUsdCrc: C.D.ajustes.tasa_usd_crc });
+      root.FaminanzasProjectBudgetUI.openSources([{ source, fileName: 'Estimado desde el historial' }]);
+    } catch (e) { M.msg('cx-plan-msg', e.message, 'err'); }
   };
   M.actions['plan-guardar'] = async () => {
     const C = M.C, P = C.planUI, W = P.work, campos = ['anio', 'metodo', 'ajuste_pct', 'categorias', 'participacion', 'proyectos', 'ingreso_mensual', 'actualizado'];
