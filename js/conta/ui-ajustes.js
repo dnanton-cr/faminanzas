@@ -22,6 +22,53 @@
     return out;
   }
 
+  // Categorías con lo que tiene cada una: movimientos, monto mensual del plan y partidas de proyectos.
+  function uso(C) {
+    const D = C.D, P = root.FaminanzasProjects, PC = root.PlanCore;
+    const partidas = PC ? PC.proyectosDelPlan({ proyectos: (D.plan && D.plan.proyectos) || [] }, P && P.items ? P.items('proyectos') : [], { rates: D.ajustes }).filter(p => p.tipo !== 'income') : [];
+    const plan = (D.plan && D.plan.categorias) || {};
+    const nombres = [...new Set([...Core.listaCategorias(D), ...Object.keys(plan), ...partidas.map(p => p.categoria)])].filter(Boolean).sort((a, b) => a.localeCompare(b, 'es'));
+    return nombres.map(n => ({ nombre: n, mov: D.tx.filter(t => !t.borrado && t.categoria === n).length, plan: Number(plan[n]) || 0, proyectos: partidas.filter(p => p.categoria === n).length }));
+  }
+  function categoriasHtml(C) {
+    const F = M.F(), lista = uso(C), otros = C.D.ajustes.otros_nombre;
+    const filas = lista.map((c, i) => '<tr><td>' + esc(c.nombre) + '</td><td class="n">' + c.mov + '</td><td class="n">' + (c.plan ? F.m(c.plan) : '—') + '</td><td class="n">' + (c.proyectos || '—') + '</td><td>'
+      + (c.nombre === otros ? '<span class="note">Sin clasificar</span>' : '<div class="stack"><select class="cx-in" id="cx-cat-' + i + '" aria-label="Pasar ' + esc(c.nombre) + ' a"><option value="">Pasar a…</option>' + lista.filter(o => o.nombre !== c.nombre).map(o => '<option>' + esc(o.nombre) + '</option>').join('') + '</select><button class="btn sm" data-c="cat-quitar" data-k="' + esc(c.nombre) + '" data-i="' + i + '">Eliminar</button></div>') + '</td></tr>').join('');
+    return '<p class="note">Para eliminar una categoría con movimientos o montos, elige primero a cuál pasarlos. Una categoría vacía se elimina directamente.</p>'
+      + '<div class="scroll"><table class="tbl"><thead><tr><th>Categoría</th><th class="n">Movimientos</th><th class="n">Plan al mes</th><th class="n">Partidas de proyectos</th><th>Eliminar</th></tr></thead><tbody>' + filas + '</tbody></table></div>'
+      + '<form id="cx-f-cat" class="txform" style="margin-top:12px"><label class="fld">Nueva categoría<input name="nombre" maxlength="40" required></label><label class="fld">Palabras clave (opcional, separadas por coma)<input name="palabras" maxlength="200"></label><button class="btn" type="submit">Crear categoría</button></form><p class="note" id="cx-cat-msg" role="status"></p>';
+  }
+  M.forms['cx-f-cat'] = async f => {
+    const C = M.C;
+    try {
+      const nuevo = Core.crearCategoria(C.D.ajustes, f.elements.nombre.value, f.elements.palabras.value, uso(C).map(c => c.nombre));
+      await C.repo.setAjustes(nuevo); C.D.ajustes = Core.ajustesCompletos(nuevo); M.redraw(); M.toast('Categoría creada.');
+    } catch (e) { M.msg('cx-cat-msg', e.message, 'err'); }
+  };
+  let ocupado = false;
+  M.actions['cat-quitar'] = async b => {
+    if (!M.puedeEscribir() || ocupado) return;
+    const C = M.C, desde = b.dataset.k, hacia = document.getElementById('cx-cat-' + b.dataset.i).value;
+    try {
+      if (C.planUI && C.planUI.dirty) throw new Error('Tienes cambios sin guardar en Presupuesto 2027. Guárdalos primero.');
+      const c = Core.fusionarCategoria(C.D, desde, hacia);
+      const usada = uso(C).find(x => x.nombre === desde);
+      if (usada && usada.proyectos && !hacia) throw new Error('Tiene partidas de proyectos: elige a qué categoría pasarlas.');
+      const texto = hacia ? '¿Pasar ' + c.tx.length + ' movimientos y los montos de «' + desde + '» a «' + hacia + '», y eliminar «' + desde + '»? No se puede deshacer.' : '¿Eliminar la categoría «' + desde + '»?';
+      if (!confirm(texto)) return;
+      ocupado = true; b.disabled = true; M.msg('cx-cat-msg', 'Guardando…');
+      if (c.tx.length) await C.repo.recategorizar(c.tx, hacia);
+      C.D.tx.forEach(t => { if (c.tx.includes(t._id)) t.categoria = hacia; });
+      await M.persistir();
+      if (c.plan) { await C.repo.guardarPlan(c.plan, ['categorias', 'proyectos']); Object.assign(C.D.plan, c.plan); }
+      for (const p of c.presupuestos) { await C.repo.setTopes(p.id, p.por_categoria); C.D.presupuestos[p.id].por_categoria = p.por_categoria; }
+      await C.repo.setAjustes(c.ajustes); C.D.ajustes = Core.ajustesCompletos(c.ajustes);
+      C.planUI = null; C.prov = null; if (C.filtros.categoria === desde) C.filtros.categoria = '';
+      M.redraw(); M.toast('Categoría «' + desde + '» eliminada.');
+    } catch (e) { M.msg('cx-cat-msg', e.message + (ocupado ? ' Vuelve a intentarlo para terminar.' : ''), 'err'); b.disabled = false; }
+    ocupado = false;
+  };
+
   function render(C) {
     const a = C.D.ajustes, u = C.user, lec = C.D.lecturas;
     const f = '<form id="cx-f-aj" class="grid" style="gap:12px">'
@@ -35,13 +82,14 @@
     const info = '<p class="note">Familia: <b>' + esc(u.familyId) + '</b> · tu rol: <b>' + esc(roleName) + '</b>.</p>'
       + (lec ? '<p class="note">Última carga: ' + lec.tx + ' transacciones y ' + lec.ingresos + ' ingresos leídos de Firestore' + (lec.desdeCache ? ' (el resto salió del caché de este navegador)' : '') + '. Firestore gratuito permite 50 000 lecturas al día.</p>' : '')
       + '<div class="stack"><button class="btn" data-c="recargar-todo">Recargar todo (ignorar el caché)</button></div>';
-    return '<section class="grid two" style="align-items:start">' + M.card('Ajustes de la familia', f) + M.card('Datos', info) + '</section>';
+    return '<section class="grid two" style="align-items:start">' + M.card('Ajustes de la familia', f) + M.card('Datos', info) + '</section>' + M.card('Categorías', categoriasHtml(C));
   }
   M.forms['cx-f-aj'] = async f => {
     const C = M.C, v = n => f.elements[n].value;
     try {
-      const nuevo = { personas: leerPersonas(v('personas')), categorias: leerCats(v('cats')), tasa_usd_crc: Number(v('usd')), tasa_eur_usd: Number(v('eur')), otros_nombre: v('otros').trim() || 'Otros' };
+      const nuevo = { alias_categorias: Object.assign({}, C.D.ajustes.alias_categorias), personas: leerPersonas(v('personas')), categorias: leerCats(v('cats')), tasa_usd_crc: Number(v('usd')), tasa_eur_usd: Number(v('eur')), otros_nombre: v('otros').trim() || 'Otros' };
       if (!(nuevo.tasa_usd_crc > 0) || !(nuevo.tasa_eur_usd > 0)) throw new Error('Las tasas de cambio deben ser mayores a 0.');
+      nuevo.categorias.forEach(c => delete nuevo.alias_categorias[c.nombre]);
       await C.repo.setAjustes(nuevo); C.D.ajustes = Core.ajustesCompletos(nuevo); M.redraw(); M.toast('Ajustes guardados.');
     } catch (e) { M.msg('cx-aj-msg', e.message, 'err'); }
   };

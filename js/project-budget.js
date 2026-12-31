@@ -285,7 +285,8 @@
 
   // "Educacion" en el archivo y "Educación" en Contabilidad son la misma categoría.
   function matchCategory(name, options) {
-    const wanted = text(name);
+    const aliases = (options.rates && options.rates.alias_categorias) || {};
+    const wanted = text(aliases[text(name)] || name);
     if (!wanted) return "";
     const known = list(options.categorias || (options.rates && options.rates.categorias)).map(item => text(item && item.nombre || item))
       .concat("Educación"); // evita dos filas cuando un archivo la escribe sin tilde
@@ -300,7 +301,7 @@
       proyectoId: projectId,
       importado: true,
       nombre: budget.nombre + " · " + item.nombre,
-      categoria: matchCategory(opts.categoria || item.categoria || budget.categoria || opts.categoriaProyecto, opts) || item.nombre || "Proyecto",
+      categoria: matchCategory(opts.categoria || item.categoria || budget.categoria || opts.categoriaProyecto || item.nombre, opts) || "Proyecto",
       tipo: type,
       frecuencia: type === "income" && item.recurrente ? "mensual" : item.frecuencia || (type === "expense" && item.recurrente ? "mensual" : "unica"),
       mes: months[0],

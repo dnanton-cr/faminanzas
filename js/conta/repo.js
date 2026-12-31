@@ -124,6 +124,8 @@
       nuevaTx: async data => { const r = col('transacciones').doc(); await r.set(Object.assign({}, data, { _ts: ts() })); return r.id; },
       editarTx: (id, patch) => col('transacciones').doc(id).update(Object.assign({}, patch, { _ts: ts() })),
       borrarTx: id => col('transacciones').doc(id).update({ borrado: true, _ts: ts() }),
+      recategorizar: (ids, categoria) => lotes(ids.map(id => ({ ref: col('transacciones').doc(id), update: { categoria, _ts: ts() } }))),
+      setTopes: (id, por_categoria) => col('presupuesto').doc(id).set({ por_categoria }, { mergeFields: ['por_categoria'] }),
       // Filas del CSV: ids nuevos al azar.
       guardarFilas: async (name, filas) => {
         const items = filas.map(d => ({ ref: col(name).doc(), d }));
