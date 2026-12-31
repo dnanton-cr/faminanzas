@@ -154,3 +154,14 @@ test('el estimado histórico promedia los meses base y se puede importar', () =>
   assert.equal(Budget.totalsForYear(Budget.parseImport(source), 2027).gastos, 990000);
   assert.throws(() => Budget.fromHistory(tx, { categoria: 'Hogar', meses: ['2026-11'] }), /No hay gastos/);
 });
+
+test('el cuadro por categoría suma los proyectos y usa el tipo del proyecto si el archivo no trae categoría', () => {
+  const record = Budget.toProjectRecord(budget, { id: 'koblenz-2027', tipo: 'Educación' });
+  const rates = { tasa_eur_usd: 1.08, categorias: [{ nombre: 'Educación' }] };
+  const entries = PlanCore.proyectosDelPlan({ proyectos: [] }, [record], { budgetApi: Budget, rates });
+  assert.ok(entries.every(entry => entry.categoria === 'Educación'));
+  const table = PlanCore.cuadroCategorias({ 'Educación': 100 }, { 'Educación': 1499 }, entries);
+  close(table.total.proyectos, 11953.8 * 1.08 / 12);
+  close(table.total.total, 100 + table.total.proyectos);
+  close(table.total.cambio, table.total.total - 1499);
+});

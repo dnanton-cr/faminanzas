@@ -98,6 +98,20 @@
     });
   }
 
+  // Cuadro por categoría, en USD por mes: histórico, día a día planeado y promedio de los proyectos.
+  function cuadroCategorias(categorias, historico, partidas, nombres) {
+    const proy = {};
+    for (const p of partidas || []) if (p.tipo !== 'income') { const c = p.categoria || 'Otros'; proy[c] = (proy[c] || 0) + totalProyecto(p) / 12; }
+    const todas = [...new Set([...(nombres || []), ...Object.keys(categorias || {}), ...Object.keys(historico || {}), ...Object.keys(proy)])].filter(Boolean).sort((a, b) => a.localeCompare(b, 'es'));
+    const filas = todas.map(c => {
+      const h = Number((historico || {})[c]) || 0, diario = Number((categorias || {})[c]) || 0, proyectos = proy[c] || 0;
+      return { categoria: c, historico: h, diario, proyectos, total: diario + proyectos, cambio: diario + proyectos - h };
+    });
+    const total = {};
+    for (const k of ['historico', 'diario', 'proyectos', 'total', 'cambio']) total[k] = suma(filas.map(f => f[k]));
+    return { filas, total };
+  }
+
   // Meses completos (anteriores al actual) con gastos, según el método.
   function mesesBase(tx, metodo, hoy) {
     const actual = (hoy || new Date()).toISOString().slice(0, 7);
@@ -190,5 +204,5 @@
   }
 
   return { ANIO, DOC_ID, MESES, FRECUENCIAS, mesKey, suma, esc, money, pagosDe, totalProyecto,
-    reserva, apartadoMensual, planMensual, proyectosDelPlan, mesesBase, baseHistorica, participacion, presupuestoDelMes, seguimiento };
+    reserva, apartadoMensual, planMensual, cuadroCategorias, proyectosDelPlan, mesesBase, baseHistorica, participacion, presupuestoDelMes, seguimiento };
 }));
