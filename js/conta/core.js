@@ -136,6 +136,65 @@
     const dat = D.tx.map(t => t.categoria).filter(Boolean);
     return [...new Set([...cfg, ...dat, (D.ajustes && D.ajustes.otros_nombre) || 'Otros'])].sort();
   }
+  // ───────────── Crear, fusionar y eliminar categorías ─────────────
+  const clave = s => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const copia = x => JSON.parse(JSON.stringify(x));
+  function crearCategoria(aj, nombre, palabras, existentes) {
+    const n = String(nombre || '').trim();
+    if (!n || n.length > 40 || n.includes(':')) throw new Error('Escribe un nombre de hasta 40 caracteres, sin dos puntos.');
+    const igual = [...(existentes || []), ...aj.categorias.map(c => c.nombre)].find(c => clave(c) === clave(n));
+    if (igual) throw new Error('Ya existe la categoría «' + igual + '».');
+    const x = copia(aj), alias = x.alias_categorias || {};
+    delete alias[n]; x.alias_categorias = alias;
+    x.categorias.push({ nombre: n, keywords: String(palabras || '').split(',').map(p => p.trim().toLowerCase()).filter(Boolean) });
+    return x;
+  }
+  // Pasa todo lo de `desde` a `hacia` y quita `desde`. Sin `hacia` solo se puede eliminar una categoría vacía.
+  // Devuelve los cambios; no toca D.
+  function fusionarCategoria(D, desde, hacia) {
+    const aj = copia(D.ajustes), otros = aj.otros_nombre || 'Otros';
+    if (desde === otros) throw new Error('«' + otros + '» es la categoría sin clasificar y no se puede eliminar.');
+    if (desde === hacia) throw new Error('Elige una categoría de destino distinta.');
+    const tx = D.tx.filter(t => !t.borrado && t.categoria === desde).map(t => t._id);
+    let plan = null;
+    if (D.plan) {
+      const categorias = copia(D.plan.categorias || {}), proyectos = copia(D.plan.proyectos || []);
+      const tenia = desde in categorias, usados = proyectos.filter(p => p.categoria === desde);
+      if (tenia || usados.length) {
+        const monto = Number(categorias[desde]) || 0;
+        if (monto && !hacia) throw new Error('Tiene un monto en el presupuesto: elige a qué categoría pasarlo.');
+        if (tenia && hacia) categorias[hacia] = (Number(categorias[hacia]) || 0) + monto;
+        delete categorias[desde];
+        usados.forEach(p => { p.categoria = hacia || otros; });
+        plan = { categorias, proyectos };
+      }
+    }
+    if (tx.length && !hacia) throw new Error('Tiene ' + tx.length + ' movimientos: elige a qué categoría pasarlos.');
+    const presupuestos = [];
+    for (const [id, p] of Object.entries(D.presupuestos || {})) {
+      if (!p || !p.por_categoria || !(desde in p.por_categoria)) continue;
+      const por_categoria = copia(p.por_categoria), monto = Number(por_categoria[desde]) || 0;
+      if (monto && !hacia) throw new Error('Tiene un tope en el presupuesto de ' + id + ': elige a qué categoría pasarlo.');
+      if (hacia) por_categoria[hacia] = (Number(por_categoria[hacia]) || 0) + monto;
+      delete por_categoria[desde];
+      presupuestos.push({ id, por_categoria });
+    }
+    const vieja = aj.categorias.find(c => c.nombre === desde);
+    aj.categorias = aj.categorias.filter(c => c.nombre !== desde);
+    const alias = aj.alias_categorias || {};
+    if (hacia) {
+      let destino = aj.categorias.find(c => c.nombre === hacia);
+      if (!destino) aj.categorias.push(destino = { nombre: hacia, keywords: [] });
+      destino.keywords = [...new Set([...(destino.keywords || []), ...((vieja && vieja.keywords) || [])])];
+      // Los proyectos y archivos que sigan usando el nombre anterior se leen con el nuevo.
+      for (const k in alias) if (alias[k] === desde) alias[k] = hacia;
+      delete alias[hacia];
+      alias[desde] = hacia;
+    }
+    aj.alias_categorias = alias;
+    return { tx, plan, presupuestos, ajustes: aj };
+  }
+
   function mesesConGasto(D) { return [...new Set(D.tx.map(t => t.mes).filter(Boolean))].sort(); }
   function agregar(list, fn) {
     const acc = {};
@@ -322,7 +381,7 @@
   function filaAGasto(cols, fila, ctx) {
     const { rec, errores } = leerFila(cols, fila);
     const persona = matchPersona(rec.persona, ctx.personas), descripcion = (rec.descripcion || '').trim();
-    const categoria = (rec.categoria || '').trim() || ctx.aj.otros_nombre || 'Otros';
+    const escrita = (rec.categoria || '').trim(), categoria = (ctx.aj.alias_categorias || {})[escrita] || escrita || ctx.aj.otros_nombre || 'Otros';
     const monto = parseFloat(String(rec.monto || '').replace(/[^0-9.\-]/g, '')), moneda = (rec.moneda || 'USD').toUpperCase();
     const tasa = parseFloat(rec.tasa) || 0, fechaRaw = (rec.fecha || '').trim(), fecha = parsearFecha(fechaRaw);
     if (!persona) errores.push('sin persona');
@@ -367,7 +426,7 @@
 
   return { esc, sum, redondear, nombreMes, normDesc, DEFAULT_AJUSTES, ajustesCompletos, estadoVacio, convertirAUsd, formateador, nativo,
     corteIngresos, dentroDelCorte, ingresoPersonaMes, ingresoTotalMes, SEMANAS_MES, ahorroMensualUsd, ahorroPersonaMes,
-    txVivas, listaPersonas, listaCategorias, mesesConGasto, agregar, construirAprendidas, presupuestoDe, resumenMes, serieMeses,
+    txVivas, listaPersonas, listaCategorias, crearCategoria, fusionarCategoria, mesesConGasto, agregar, construirAprendidas, presupuestoDe, resumenMes, serieMeses,
     matrizCategoriaMes, tendencia, limpiarComercio, provTokens, provCompacto, provCoincide, provComercio, provDelta,
     proveedoresFrecuentes, proveedorFiltrar, proveedorResumen, normalizarCabecera, parsearFecha, parsearCsv, mapearCsv,
     filaAGasto, filaAIngreso, PLANTILLAS_CSV, sha256hex, claveTx, txId };

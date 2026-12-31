@@ -73,6 +73,11 @@ Revise el aviso de doble conteo: si una categoría está en un proyecto, reste e
 «Gastos de todos los meses» muestra, por categoría, el promedio histórico, el día a día, los proyectos y el cambio. Si una partida no trae `categoria`, usa el tipo del proyecto.
 En «Acuerdo familiar» se escriben los compromisos y se imprime o descarga el informe.
 
+## Categorías
+
+En **Contabilidad → Ajustes → Categorías** se crean, fusionan y eliminan. Al fusionar pasan los movimientos, los montos del plan y las palabras clave;
+los proyectos y archivos con el nombre anterior se leen con el nuevo (`alias_categorias` en `config/ajustes`).
+
 ## Comparación con la contabilidad
 
 Se ve cuando el presupuesto del año está guardado. El Resumen compara por categoría. En Presupuesto 2027,

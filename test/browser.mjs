@@ -320,6 +320,28 @@ try {
   ok(await ib.page.evaluate(() => window.__DB['families/nz/config/plan2027'].acuerdos.includes('junio')), 'los acuerdos se guardan con el presupuesto');
   ok(ib.errores.length === 0, 'cuadro e informe sin errores JS ' + JSON.stringify(ib.errores));
   const vista = await ib.ctx.newPage(); await vista.setContent(texto); await vista.screenshot({ path: '/tmp/t/acuerdo.png', fullPage: true }); await vista.close();
+  ib.page.on('dialog', d => d.accept());
+  await ib.page.click('a[href="#contabilidad"]');
+  await ib.page.click('[data-c="tab"][data-v="ajustes"]');
+  await ib.page.fill('#cx-f-cat [name="nombre"]', 'Educacion');
+  await ib.page.click('#cx-f-cat button'); await ib.page.waitForTimeout(250);
+  ok((await ib.page.locator('#cx-cat-msg').innerText()).includes('Ya existe'), 'no crea un duplicado por tilde');
+  await ib.page.fill('#cx-f-cat [name="nombre"]', 'Estudios');
+  await ib.page.click('#cx-f-cat button'); await ib.page.waitForSelector('[data-c="cat-quitar"][data-k="Estudios"]');
+  ok(true, 'crea una categoría nueva');
+  const quitar = async (desde, hacia) => {
+    const boton = ib.page.locator('[data-c="cat-quitar"][data-k="' + desde + '"]');
+    if (hacia) await ib.page.selectOption('#cx-cat-' + await boton.getAttribute('data-i'), hacia);
+    await boton.click(); await ib.page.waitForTimeout(500);
+  };
+  await quitar('Supermercado', '');
+  ok((await ib.page.locator('#cx-cat-msg').innerText()).includes('elige'), 'pide destino si hay movimientos');
+  await quitar('Supermercado', 'Estudios');
+  const despues = await ib.page.evaluate(() => ({ tx: Object.entries(window.__DB).filter(([k, v]) => k.startsWith('families/nz/transacciones/') && !v.borrado).map(e => e[1].categoria), aj: window.__DB['families/nz/config/ajustes'], plan: window.__DB['families/nz/config/plan2027'] }));
+  ok(!despues.tx.includes('Supermercado') && despues.tx.includes('Estudios') && !('Supermercado' in despues.plan.categorias) && despues.plan.categorias.Estudios > 0, 'pasa movimientos y montos a la categoría destino');
+  ok(!despues.aj.categorias.some(c => c.nombre === 'Supermercado') && await ib.page.locator('[data-c="cat-quitar"][data-k="Supermercado"]').count() === 0, 'la categoría eliminada desaparece');
+  ok(ib.errores.length === 0, 'categorías sin errores JS ' + JSON.stringify(ib.errores));
+  await ib.page.screenshot({ path: '/tmp/t/cats.png', fullPage: true });
   await ib.page.click('a[href="#proyectos"]');
   await ib.page.waitForSelector('[data-budget-project="colegio-ana-2027"]');
   ok(await ib.page.locator('[data-project-budget-action="template"]').count() === 1, 'Proyectos muestra la tarjeta y la plantilla');
