@@ -19,6 +19,11 @@
   const slug = value => text(value).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "proyecto";
   const allMonths = () => Array.from({ length: 12 }, (_, index) => index + 1);
 
+  const monthList = value => [...new Set(list(value).map(item => integer(item, 0)).filter(item => item >= 1 && item <= 12))].sort((a, b) => a - b);
+  // Meses en que aplica un gasto mensual. Sin lista, aplica en todos.
+  const appliesIn = (category, month) => !list(category.mesesActivos).length || category.mesesActivos.includes(month);
+  const CURRENCIES = ["CRC", "USD", "EUR"];
+
   function normalizeIncome(source, monthlyDefault) {
     const values = Array.isArray(source) ? source : source == null ? [] : [source];
     return values.map((item, index) => {
@@ -47,21 +52,59 @@
     const name = text(input.proyecto || input.nombre || opts.nombre);
     if (!name) throw new Error("El presupuesto necesita un nombre de proyecto.");
     const startYear = integer(input.anio_inicio || opts.anioInicio, new Date().getFullYear());
-    const duration = integer(input.duracion_meses || opts.duracionMeses, 12);
+    const startMonth = Math.min(12, Math.max(1, integer(input.mes_inicio, 1)));
+    const endMonth = integer(input.mes_fin, 0);
+    const duration = integer(input.duracion_meses || opts.duracionMeses, endMonth >= startMonth && endMonth <= 12 ? endMonth - startMonth + 1 : 12);
     if (duration < 1 || duration > 120) throw new Error("La duración debe estar entre 1 y 120 meses.");
     const scenario = input.escenarios_semestre_5_extranjero || {};
+    const onePayment = (item, index, prefix, refundable) => ({
+      id: text(item.id) || prefix + "-" + (index + 1),
+      nombre: text(item.nombre || item.name) || "Pago único",
+      categoria: text(item.categoria),
+      monto: num(item.monto),
+      frecuencia: "unica",
+      recurrente: false,
+      anio: integer(item.anio_pago || item.anio, startYear),
+      mes: integer(item.mes_pago || item.mes, startMonth),
+      reembolsable: refundable,
+      nota: text(item.nota)
+    });
+    const yearlyPayment = (item, index) => {
+      const months = monthList(item.meses_pago_anual || item.mesesPago);
+      return {
+        id: text(item.id) || "anual-" + (index + 1),
+        nombre: text(item.nombre || item.name) || "Pago anual",
+        categoria: text(item.categoria),
+        monto: num(item.monto_por_pago != null ? item.monto_por_pago : item.monto != null ? item.monto : item.monto_referencia),
+        frecuencia: "anual",
+        recurrente: false,
+        mesesPago: months.length ? months : [Math.min(12, Math.max(1, integer(item.mes_pago || item.mes || item.mes_pago_historico, startMonth)))],
+        cantidad: Math.max(1, integer(item.cantidad_pagos || item.cantidad, 10)),
+        nota: text(item.nota)
+      };
+    };
+    const optional = list(input.pagos_anuales_opcionales);
     return {
       id: text(opts.id || input.id) || slug(name) + "-" + startYear,
       nombre: name,
       moneda: text(input.moneda || opts.moneda || "CRC").toUpperCase(),
       anioInicio: startYear,
+      mesInicio: startMonth,
       duracionMeses: duration,
+      categoria: text(input.categoria),
+      persona: text(input.persona),
+      opcionalesExcluidos: optional.filter(item => item.incluir !== true).map(item => ({
+        nombre: text(item.nombre || item.name) || "Pago opcional",
+        monto: num(item.monto != null ? item.monto : item.monto_referencia)
+      })),
       categoriasMensuales: list(input.categorias_mensuales).map((item, index) => ({
         id: text(item.id) || "categoria-" + (index + 1),
         nombre: text(item.nombre || item.name) || "Gasto " + (index + 1),
         monto: num(item.monto_mensual != null ? item.monto_mensual : item.monto),
         diaPago: integer(item.dia_pago, 1),
         obligatorio: item.obligatorio !== false,
+        categoria: text(item.categoria),
+        mesesActivos: monthList(item.meses_activos),
         nota: text(item.nota)
       })),
       pagosSemestrales: list(input.pagos_semestrales).map((item, index) => {
@@ -69,6 +112,7 @@
         return {
           id: text(item.id) || "semestre-" + (index + 1),
           nombre: text(item.nombre || item.name) || "Pago semestral",
+          categoria: text(item.categoria),
           monto: num(item.monto_por_pago != null ? item.monto_por_pago : item.monto),
           frecuencia: "semestral",
           recurrente: false,
@@ -76,18 +120,9 @@
           cantidad: Math.max(1, integer(item.cantidad_pagos_carrera || item.cantidad, 1)),
           nota: text(item.nota)
         };
-      }),
-      pagosUnicosReembolsables: list(input.pagos_unicos_reembolsables).map((item, index) => ({
-        id: text(item.id) || "pago-unico-" + (index + 1),
-        nombre: text(item.nombre || item.name) || "Pago único",
-        monto: num(item.monto),
-        frecuencia: "unica",
-        recurrente: false,
-        anio: integer(item.anio_pago || item.anio, startYear),
-        mes: integer(item.mes_pago || item.mes, 1),
-        reembolsable: item.reembolsable === true,
-        nota: text(item.nota)
-      })),
+      }).concat(list(input.pagos_anuales).concat(optional.filter(item => item.incluir === true)).map(yearlyPayment)),
+      pagosUnicosReembolsables: list(input.pagos_unicos_reembolsables).map((item, index) => onePayment(item, index, "pago-unico", item.reembolsable === true))
+        .concat(list(input.pagos_unicos).concat(list(input.pagos_extraordinarios)).map((item, index) => onePayment(item, index, "extra", item.reembolsable === true))),
       ingresos: normalizeIncome(input.ingresos_mensuales || input.ingresos, input.ingresos_mensuales != null),
       escenarioSemestre5: {
         financiadoPorFamilia: scenario.financiado_por_familia_o_total === true,
@@ -117,13 +152,13 @@
   }
 
   function dateAt(budget, offset) {
-    const date = new Date(Date.UTC(budget.anioInicio, offset, 1));
+    const date = new Date(Date.UTC(budget.anioInicio, (budget.mesInicio || 1) - 1 + offset, 1));
     return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, offset };
   }
 
   function activeMonths(budget, year) {
     return allMonths().filter(month => {
-      const offset = (year - budget.anioInicio) * 12 + month - 1;
+      const offset = (year - budget.anioInicio) * 12 + month - (budget.mesInicio || 1);
       return offset >= 0 && offset < budget.duracionMeses;
     });
   }
@@ -168,7 +203,7 @@
     const selectedYear = integer(year, budget.anioInicio);
     const scenario = scenarioSchedule(budget, opts);
     return allMonths().map(month => {
-      const offset = (selectedYear - budget.anioInicio) * 12 + month - 1;
+      const offset = (selectedYear - budget.anioInicio) * 12 + month - (budget.mesInicio || 1);
       const active = offset >= 0 && offset < budget.duracionMeses;
       let income = 0;
       let expenses = 0;
@@ -176,6 +211,7 @@
       if (active) {
         budget.categoriasMensuales.forEach(category => {
           if (opts.includeOptional === false && !category.obligatorio) return;
+          if (!appliesIn(category, month)) return;
           expenses += category.monto;
         });
         budget.pagosSemestrales.forEach(payment => {
@@ -220,7 +256,7 @@
     const budget = ensureBudget(source);
     const opts = options || {};
     const firstYear = budget.anioInicio;
-    const lastYear = budget.anioInicio + Math.floor((budget.duracionMeses - 1) / 12);
+    const lastYear = budget.anioInicio + Math.floor(((budget.mesInicio || 1) - 1 + budget.duracionMeses - 1) / 12);
     const totals = { ingresos: 0, gastos: 0, reembolsables: 0, costoNeto: 0, balance: 0 };
     for (let year = firstYear; year <= lastYear; year += 1) {
       const current = totalsForYear(budget, year, opts);
@@ -247,6 +283,14 @@
     return projectId + ":" + entry.id + ":" + year;
   }
 
+  // "Educacion" en el archivo y "Educación" en Contabilidad son la misma categoría.
+  function matchCategory(name, options) {
+    const wanted = text(name);
+    if (!wanted) return "";
+    const known = list(options.categorias || (options.rates && options.rates.categorias)).map(item => text(item && item.nombre || item));
+    return known.find(item => slug(item) === slug(wanted)) || wanted;
+  }
+
   function makeEntry(budget, projectId, item, year, months, options, type) {
     const opts = options || {};
     const currency = budget.moneda;
@@ -255,7 +299,7 @@
       proyectoId: projectId,
       importado: true,
       nombre: budget.nombre + " · " + item.nombre,
-      categoria: opts.categoria || item.nombre || "Proyecto",
+      categoria: matchCategory(opts.categoria || item.categoria || budget.categoria, opts) || item.nombre || "Proyecto",
       tipo: type,
       frecuencia: type === "income" && item.recurrente ? "mensual" : item.frecuencia || (type === "expense" && item.recurrente ? "mensual" : "unica"),
       mes: months[0],
@@ -281,7 +325,8 @@
     if (!active.length) return entries;
     budget.categoriasMensuales.forEach(category => {
       if (opts.includeOptional === false && !category.obligatorio) return;
-      entries.push(makeEntry(budget, id, Object.assign({}, category, { recurrente: true }), selectedYear, active, opts, "expense"));
+      const months = active.filter(month => appliesIn(category, month));
+      if (months.length) entries.push(makeEntry(budget, id, Object.assign({}, category, { recurrente: true }), selectedYear, months, opts, "expense"));
     });
     budget.pagosSemestrales.forEach(payment => {
       const months = paymentSchedule(budget, payment).filter(date => date.year === selectedYear).map(date => date.month);
@@ -336,7 +381,81 @@
     };
   }
 
+  // Validación de un archivo nuevo: un dato mal escrito se rechaza en vez de quedar en cero.
+  function parseImport(source, options) {
+    const raw = source && source.source ? source.source : source;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("El archivo no contiene un presupuesto.");
+    const errors = [];
+    const sections = ["categorias_mensuales", "pagos_semestrales", "pagos_anuales", "pagos_unicos", "pagos_unicos_reembolsables", "pagos_extraordinarios", "pagos_anuales_opcionales", "ingresos_mensuales", "ingresos"];
+    const stored = !!(raw.categoriasMensuales && raw.pagosSemestrales);
+    if (!stored) {
+      sections.forEach(key => {
+        if (raw[key] != null && !Array.isArray(raw[key]) && key !== "ingresos") errors.push('"' + key + '" debe ser una lista [ ]');
+        list(raw[key]).forEach((item, index) => {
+          if (typeof item === "number") return;
+          const keys = ["monto_mensual", "monto_por_pago", "monto", "monto_referencia", "amount"].filter(name => item && item[name] != null);
+          const where = key + " #" + (index + 1) + (item && item.nombre ? " (" + item.nombre + ")" : "");
+          if (!keys.length) errors.push(where + ": falta el monto");
+          else if (keys.some(name => typeof item[name] !== "number" || !(item[name] >= 0))) errors.push(where + ": el monto debe ser un número sin comillas ni separador de miles");
+        });
+      });
+      if (raw.anio_inicio != null && !(integer(raw.anio_inicio, 0) >= 2000)) errors.push('"anio_inicio" debe ser un año, por ejemplo 2027');
+    }
+    const currency = text(raw.moneda || "CRC").toUpperCase();
+    if (!CURRENCIES.includes(currency)) errors.push('"moneda" debe ser CRC, USD o EUR');
+    if (errors.length) throw new Error(errors.slice(0, 4).join("; ") + (errors.length > 4 ? "; y " + (errors.length - 4) + " más" : ""));
+    const budget = normalize(raw, Object.assign({}, options, source && source.id ? { id: source.id } : {}));
+    if (!budget.categoriasMensuales.length && !budget.pagosSemestrales.length && !budget.pagosUnicosReembolsables.length && !budget.ingresos.length) {
+      throw new Error('El archivo no trae montos: agrega "categorias_mensuales", "pagos_anuales", "pagos_unicos" o "ingresos_mensuales".');
+    }
+    return budget;
+  }
+
+  // Plantilla que se descarga desde la app.
+  function template(year) {
+    return {
+      proyecto: "Nombre del proyecto (persona)",
+      persona: "",
+      categoria: "Educación",
+      version_esquema: "1.0",
+      moneda: "CRC",
+      anio_inicio: year,
+      mes_inicio: 1,
+      duracion_meses: 12,
+      categorias_mensuales: [{ id: "mensualidad", nombre: "Mensualidad", monto_mensual: 100000, meses_activos: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }],
+      pagos_anuales: [{ id: "matricula", nombre: "Matrícula", monto: 150000, meses_pago_anual: [12] }],
+      pagos_unicos: [{ id: "uniformes", nombre: "Uniformes y útiles", monto: 80000, mes_pago: 1 }],
+      ingresos_mensuales: []
+    };
+  }
+
+  // Estimación a partir de Contabilidad: promedio mensual de los movimientos elegidos en los meses base.
+  function fromHistory(transactions, options) {
+    const opts = options || {};
+    const months = list(opts.meses), category = text(opts.categoria), query = slug(opts.texto || "").replace(/^proyecto$/, "");
+    const rate = num(opts.tasaUsdCrc) || 510, year = integer(opts.anio, new Date().getFullYear() + 1);
+    if (!category) throw new Error("Elige una categoría.");
+    if (!months.length) throw new Error("No hay meses completos con datos para estimar.");
+    const used = list(transactions).filter(t => !t.borrado && months.includes(t.mes) && slug(t.categoria || "Otros") === slug(category) && (!query || slug(t.descripcion).includes(query)));
+    const average = used.reduce((sum, t) => sum + num(t.monto_usd), 0) / months.length;
+    const amount = Math.round(average * (1 + num(opts.ajustePct) / 100) * rate);
+    if (!(amount > 0)) throw new Error("No hay gastos con ese filtro en los meses base.");
+    const name = category + (text(opts.texto) ? " · " + text(opts.texto) : "") + " (estimado)";
+    return {
+      proyecto: name,
+      categoria: category,
+      version_esquema: "1.0",
+      moneda: "CRC",
+      anio_inicio: year,
+      duracion_meses: 12,
+      categorias_mensuales: [{ id: "estimado", nombre: "Promedio histórico", monto_mensual: amount, nota: used.length + " movimientos en " + months.length + " meses (" + months[0] + " a " + months[months.length - 1] + ")" + (num(opts.ajustePct) ? ", ajuste " + num(opts.ajustePct) + " %" : "") }]
+    };
+  }
+
   return {
+    parseImport,
+    template,
+    fromHistory,
     normalize,
     ensureBudget,
     isBudgetProject,

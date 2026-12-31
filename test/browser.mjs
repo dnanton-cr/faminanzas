@@ -278,6 +278,35 @@ try {
   const importedText = await ib.page.locator('#cx-plan-proys').innerText();
   ok(importedText.includes('Alquiler') && importedText.includes('Gasto importado') && importedText.includes('Ingreso importado'), 'las partidas importadas muestran categoría, monto y tipo');
   ok(ib.errores.length === 0, 'presupuesto importado sin errores JS ' + (ib.errores.length ? JSON.stringify(ib.errores) : ''));
+
+  // Importar desde Presupuesto 2027 un archivo con formato de proyecto, y estimar desde el historial.
+  const file = (name, data) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) });
+  const saved = () => ib.page.evaluate(() => Object.keys(window.__DB).filter(k => k.startsWith('families/nz/proyectos/')).map(k => window.__DB[k]));
+  const agregar = async () => {
+    const select = ib.page.locator('#project-budget-owner');
+    if (!await select.inputValue()) await select.selectOption({ index: 1 });
+    await ib.page.click('[data-project-budget-action="save"]'); await ib.page.waitForTimeout(250);
+  };
+  const colegio = { proyecto: 'Colegio (Ana)', categoria: 'Educacion', moneda: 'CRC', anio_inicio: 2027, mes_inicio: 1, mes_fin: 11,
+    categorias_mensuales: [{ id: 'm', nombre: 'Mensualidad', monto_mensual: 510000 }] };
+  await ib.page.setInputFiles('#cx-plan-imp', [file('colegio.json', colegio), file('cuota.json', { proyecto: 'Cuota', moneda: 'CRC', anio_inicio: 2027, categorias_mensuales: [{ nombre: 'Cuota', monto_mensual: 1000 }] })]);
+  await ib.page.waitForSelector('#project-budget-owner');
+  await agregar(); await agregar();
+  let projects = await saved();
+  ok(projects.some(p => p.n === 'Colegio (Ana)' && p.budget.duracionMeses === 11) && projects.some(p => p.n === 'Cuota'), 'Presupuesto 2027 importa varios archivos de proyecto');
+  await ib.page.waitForSelector('[data-imported-project="colegio-ana-2027"]');
+  ok(true, 'el proyecto importado aparece en el Presupuesto');
+  await ib.page.selectOption('#cx-hist-cat', 'Supermercado');
+  await ib.page.click('[data-c="plan-historial"]');
+  await ib.page.waitForSelector('#project-budget-owner');
+  await agregar();
+  projects = await saved();
+  ok(projects.some(p => p.n === 'Supermercado (estimado)'), 'crea un proyecto estimado desde el historial');
+  ok(ib.errores.length === 0, 'importación desde el presupuesto sin errores JS ' + (ib.errores.length ? JSON.stringify(ib.errores) : ''));
+  await ib.page.click('a[href="#proyectos"]');
+  await ib.page.waitForSelector('[data-budget-project="colegio-ana-2027"]');
+  ok(await ib.page.locator('[data-project-budget-action="template"]').count() === 1, 'Proyectos muestra la tarjeta y la plantilla');
+  await ib.page.screenshot({ path: '/tmp/t/proy.png' });
   await ib.page.close();
 } catch (e) { fallos++; console.error(e.message); }
 await browser.close(); server.close();
