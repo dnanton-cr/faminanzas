@@ -68,6 +68,11 @@ Calcula el promedio mensual de la base histórica elegida más el ajuste. El res
 
 Revise el aviso de doble conteo: si una categoría está en un proyecto, reste ese monto de «Gastos de todos los meses».
 
+## Acuerdo anual
+
+«Gastos de todos los meses» muestra, por categoría, el promedio histórico, el día a día, los proyectos y el cambio. Si una partida no trae `categoria`, usa el tipo del proyecto.
+En «Acuerdo familiar» se escriben los compromisos y se imprime o descarga el informe.
+
 ## Comparación con la contabilidad
 
 Se ve cuando el presupuesto del año está guardado. El Resumen compara por categoría. En Presupuesto 2027,

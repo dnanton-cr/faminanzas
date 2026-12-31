@@ -287,7 +287,8 @@
   function matchCategory(name, options) {
     const wanted = text(name);
     if (!wanted) return "";
-    const known = list(options.categorias || (options.rates && options.rates.categorias)).map(item => text(item && item.nombre || item));
+    const known = list(options.categorias || (options.rates && options.rates.categorias)).map(item => text(item && item.nombre || item))
+      .concat("Educación"); // evita dos filas cuando un archivo la escribe sin tilde
     return known.find(item => slug(item) === slug(wanted)) || wanted;
   }
 
@@ -299,7 +300,7 @@
       proyectoId: projectId,
       importado: true,
       nombre: budget.nombre + " · " + item.nombre,
-      categoria: matchCategory(opts.categoria || item.categoria || budget.categoria, opts) || item.nombre || "Proyecto",
+      categoria: matchCategory(opts.categoria || item.categoria || budget.categoria || opts.categoriaProyecto, opts) || item.nombre || "Proyecto",
       tipo: type,
       frecuencia: type === "income" && item.recurrente ? "mensual" : item.frecuencia || (type === "expense" && item.recurrente ? "mensual" : "unica"),
       mes: months[0],
@@ -351,6 +352,7 @@
       const budget = ensureBudget(source);
       const id = text(project.id || budget.id);
       return entries.concat(entriesForProject(budget, id, year, Object.assign({}, options, {
+        categoriaProyecto: project.t || project.tipo || "",
         responsable: project.owner || project.responsable || (options && options.responsable) || "",
         responsableUid: project.ownerMemberUid || project.responsableUid || (options && options.responsableUid) || ""
       })));

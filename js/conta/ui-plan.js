@@ -120,11 +120,38 @@
       + (hasRows ? '<div class="scroll"><table class="tbl"><thead>' + head + '</thead><tbody>' + filas + res('Reservas editables', total, () => 'pos') + res('Gastos importados', importedMonths) + res('Ingreso', plan.map((m, i) => incomeAt(i) || null)) + res('Gasto día a día', plan.map(m => m.regular))
         + res('Libre tras apartar', libre, v => v == null ? '' : col(v)) + res('Libre acumulado', acum, v => v == null ? '' : col(v)) + '</tbody></table></div><p style="margin-top:8px">' + aviso + '</p>' : '<p class="note">Agrega un proyecto para calcular su reserva.</p>'));
   }
+  // Proyectos importados y gastos manuales del plan, como partidas del año.
+  function partidas(C) {
+    return PC.proyectosDelPlan({ categorias: {}, proyectos: C.planUI.work.proyectos }, budgetProjects(), budgetOptions(C));
+  }
+  const cuadro = C => PC.cuadroCategorias(C.planUI.work.categorias, C.planUI.hist, partidas(C), Core.listaCategorias(C.D));
+  const signo = (F, v) => Math.round(F.cv(v)) === 0 ? '—' : (v > 0 ? '+' : '') + F.m(v);
   function categoriasHtml(C, F) {
+    const P = C.planUI, t = cuadro(C);
+    const filas = t.filas.map(f => '<tr data-cat="' + esc(f.categoria) + '"><td>' + esc(f.categoria)
+      + (f.proyectos ? '<br><button class="btn sm" data-c="plan-solo-proy" data-k="' + esc(f.categoria) + '"' + (f.diario ? '' : ' hidden') + '>Usar solo proyectos</button>' : '') + '</td>'
+      + '<td class="n note">' + (P.hist && P.hist[f.categoria] != null ? F.m(f.historico) : '—') + '</td>'
+      + '<td class="n"><input type="number" min="0" step="any" class="cx-in cx-num" data-cc="plan-cat" data-k="' + esc(f.categoria) + '" value="' + inp(F, f.diario) + '" aria-label="Día a día ' + esc(f.categoria) + '"></td>'
+      + '<td class="n">' + (f.proyectos ? F.m(f.proyectos) : '—') + '</td><td class="n" data-total><b>' + F.m(f.total) + '</b></td><td class="n" data-cambio>' + signo(F, f.cambio) + '</td></tr>').join('');
+    const pie = '<tr><td><b>Total</b></td><td class="n">' + F.m(t.total.historico) + '</td><td class="n" data-sum="diario">' + F.m(t.total.diario) + '</td><td class="n">' + F.m(t.total.proyectos) + '</td><td class="n" data-sum="total"><b>' + F.m(t.total.total) + '</b></td><td class="n" data-sum="cambio">' + signo(F, t.total.cambio) + '</td></tr>';
+    return '<p class="note">Cifras por mes. En <b>Día a día</b> escribe solo lo que no está en un proyecto; la columna <b>Proyectos</b> es el promedio mensual del año y ya se suma al total.</p>'
+      + '<div class="scroll"><table class="tbl"><thead><tr><th>Categoría</th><th class="n">Promedio histórico</th><th class="n">Día a día (' + F.sym + ')</th><th class="n">Proyectos</th><th class="n">Total ' + PC.ANIO + '</th><th class="n">Cambio</th></tr></thead><tbody>' + filas + pie + '</tbody></table></div>';
+  }
+  function actualizarCuadro() {
+    const C = M.C, F = M.F(), box = document.getElementById('cx-plan-cats'); if (!box) return;
+    const t = cuadro(C), poner = (el, html) => { if (el) el.innerHTML = html; };
+    box.querySelectorAll('tr[data-cat]').forEach(tr => {
+      const f = t.filas.find(x => x.categoria === tr.dataset.cat); if (!f) return;
+      const b = tr.querySelector('[data-c="plan-solo-proy"]'); if (b) b.hidden = !f.diario;
+      poner(tr.querySelector('[data-total]'), '<b>' + F.m(f.total) + '</b>'); poner(tr.querySelector('[data-cambio]'), signo(F, f.cambio));
+    });
+    poner(box.querySelector('[data-sum="diario"]'), F.m(t.total.diario)); poner(box.querySelector('[data-sum="total"]'), '<b>' + F.m(t.total.total) + '</b>'); poner(box.querySelector('[data-sum="cambio"]'), signo(F, t.total.cambio));
+  }
+  function datosAcuerdo(C) {
     const P = C.planUI, W = P.work;
-    const todas = [...new Set([...Core.listaCategorias(C.D), ...Object.keys(W.categorias), ...Object.keys(P.hist || {})])].filter(Boolean).sort();
-    const filas = todas.map(c => '<tr><td>' + esc(c) + '</td><td class="n note">' + (P.hist && P.hist[c] != null ? F.m(P.hist[c]) : '—') + '</td><td class="n"><input type="number" min="0" step="any" class="cx-in cx-num" data-cc="plan-cat" data-k="' + esc(c) + '" value="' + inp(F, W.categorias[c] || 0) + '" aria-label="' + esc(c) + '"></td></tr>').join('');
-    return '<div class="scroll" style="max-height:420px;overflow:auto"><table class="tbl"><thead><tr><th>Categoría</th><th class="n">Promedio histórico</th><th class="n">Plan por mes (' + F.sym + ')</th></tr></thead><tbody>' + filas + '</tbody></table></div>';
+    return { anio: PC.ANIO, fecha: new Date().toLocaleDateString('es-CR', { day: 'numeric', month: 'long', year: 'numeric' }), borrador: P.dirty || P.nuevo,
+      ingreso: Number(W.ingreso_mensual) || 0, base: P.baseInfo || '', acuerdos: W.acuerdos || '', tasas: C.D.ajustes,
+      cuadro: cuadro(C), meses: planMonths(C, W), partidas: partidas(C) };
   }
   function proyectosHtml(C, F) {
     const P = C.planUI, W = P.work, cats = Core.listaCategorias(C.D);
@@ -163,9 +190,12 @@
     const hist = '<div class="txform" style="margin-top:12px"><label class="fld">Estimar un proyecto desde el historial<select id="cx-hist-cat">' + Core.listaCategorias(C.D).map(c => '<option>' + esc(c) + '</option>').join('') + '</select></label>'
       + '<label class="fld">Solo si la descripción contiene (opcional)<input id="cx-hist-txt" maxlength="40" placeholder="Ej.: colegio"></label><button class="btn" data-c="plan-historial">Crear estimado</button></div><p class="note">Usa la base histórica y el ajuste de arriba. Puedes revisarlo o descargarlo antes de guardar.</p>';
     return aviso + M.card('Cómo se calcula', ctl + acc + hist) + M.card('Proyectos y gastos poco frecuentes', '<div id="cx-plan-proys">' + proyectosHtml(C, F) + '</div>') + M.card('Gastos de todos los meses', '<div id="cx-plan-cats">' + categoriasHtml(C, F) + '</div>')
-      + '<div id="cx-plan-sum">' + resumenHtml(C, F) + '</div><div id="cx-plan-res">' + reservasHtml(C, F) + '</div>';
+      + '<div id="cx-plan-sum">' + resumenHtml(C, F) + '</div><div id="cx-plan-res">' + reservasHtml(C, F) + '</div>'
+      + M.card('Acuerdo familiar ' + PC.ANIO, '<label class="fld">Acuerdos y compromisos<textarea data-cc="plan-acuerdos" rows="5" maxlength="4000" placeholder="Ej.: quién asume cada proyecto, topes y fecha de revisión.">' + esc(W.acuerdos || '') + '</textarea></label>'
+        + '<div class="stack" style="margin-top:10px"><button class="btn primary" data-c="plan-informe">Imprimir o guardar PDF</button><button class="btn" data-c="plan-informe-html">Descargar informe</button><button class="btn" data-c="plan-guardar">Guardar presupuesto</button></div>');
   }
   function repintar(res) {
+    actualizarCuadro();
     const C = M.C, F = M.F(), a = document.getElementById('cx-plan-sum'); if (a) a.innerHTML = resumenHtml(C, F);
     if (res !== false) { const b = document.getElementById('cx-plan-res'); if (b) b.innerHTML = reservasHtml(C, F); }
   }
@@ -199,6 +229,10 @@
     cambio(); repintar(true); refocus(t);
   };
   M.actions['plan-parejo'] = b => { M.C.planUI.work.proyectos[+b.dataset.i].cuotas = {}; cambio(); repintar(); };
+  M.actions['plan-solo-proy'] = b => { M.C.planUI.work.categorias[b.dataset.k] = 0; cambio(); document.getElementById('cx-plan-cats').innerHTML = categoriasHtml(M.C, M.F()); repintar(); };
+  M.changes['plan-acuerdos'] = t => { M.C.planUI.work.acuerdos = t.value.slice(0, 4000); cambio(); };
+  M.actions['plan-informe'] = () => root.FaminanzasAcuerdo.imprimir(datosAcuerdo(M.C), M.F());
+  M.actions['plan-informe-html'] = () => root.FaminanzasAcuerdo.descargar(datosAcuerdo(M.C), M.F());
   M.actions['plan-borrar'] = b => {
     const P = M.C.planUI, p = P.work.proyectos[+b.dataset.i]; if (!confirm('¿Quitar «' + p.nombre + '»?')) return;
     P.work.proyectos.splice(+b.dataset.i, 1); cambio(); const F = M.F(); document.getElementById('cx-plan-proys').innerHTML = proyectosHtml(M.C, F); repintar();
@@ -249,8 +283,8 @@
     } catch (e) { M.msg('cx-plan-msg', e.message, 'err'); }
   };
   M.actions['plan-guardar'] = async () => {
-    const C = M.C, P = C.planUI, W = P.work, campos = ['anio', 'metodo', 'ajuste_pct', 'categorias', 'participacion', 'proyectos', 'ingreso_mensual', 'actualizado'];
-    W.anio = PC.ANIO; W.actualizado = new Date().toISOString();
+    const C = M.C, P = C.planUI, W = P.work, campos = ['anio', 'metodo', 'ajuste_pct', 'categorias', 'participacion', 'proyectos', 'ingreso_mensual', 'acuerdos', 'actualizado'];
+    W.anio = PC.ANIO; W.acuerdos = W.acuerdos || ''; W.actualizado = new Date().toISOString();
     const data = clon(Object.fromEntries(campos.map(k => [k, W[k]])));       // "vinculos" no se toca: lo administra el seguimiento
     try { await C.repo.guardarPlan(data, campos); C.D.plan = Object.assign({}, C.D.plan || {}, data); P.dirty = false; P.nuevo = false; M.redraw(); M.toast('Presupuesto guardado.'); }
     catch (e) { M.msg('cx-plan-msg', 'Error al guardar: ' + e.message, 'err'); }
